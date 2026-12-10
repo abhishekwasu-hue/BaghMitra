@@ -34,8 +34,14 @@ Tick a line only after checking it on the real setting (Play Console, server `.e
       the in-app path Profile → "Delete my account and data" works on a test account.
 - [ ] Developer contact email and (for an organisation account) the D-U-N-S number in Play Console.
 - [ ] The app's owner is NORTHBOUND TECHNOLOGIES PRIVATE LIMITED (CIN U62013ME2026PTC477968), named on
-      the privacy page. Decide whether the Play developer account is an **organisation** account in the
-      company's name (needs the company's D-U-N-S number) or stays personal (OPEN_QUESTIONS Q166 (d)).
+      the privacy page. **Owner 2026-12-10: the Play developer account is in the company's name
+      (organisation account, Q166 d).** Needs: the company's D-U-N-S number (free from Dun & Bradstreet,
+      can take up to 30 days), organisation name and address exactly as on the certificate, a phone, a
+      website (`https://bagmitra.aialgodesk.org`), a contact name and email, and an organisation payments
+      profile. An existing personal account is converted in Play Console (Settings → Developer account →
+      account details, by the account owner; one way only). If conversion is not offered, create an
+      organisation account and transfer the app (Play Console help "Transfer apps to a different
+      developer account").
 - [ ] **Lawyer review** of the privacy policy and the Data safety answers together, before production
       (OPEN_QUESTIONS Q52; DPDP Act 2023).
 
