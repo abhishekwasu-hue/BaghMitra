@@ -10,7 +10,9 @@ from __future__ import annotations
 
 from html import escape
 
-LAST_UPDATED = {"mr": "१४ नोव्हेंबर २०२६", "en": "14 November 2026"}
+from bagmitra_api.public_pages.entity import CIN, LEGAL_NAME, REGISTERED_PLACE
+
+LAST_UPDATED = {"mr": "१० डिसेंबर २०२६", "en": "10 December 2026"}
 DELETION_DAYS = {"mr": "३० दिवसांत", "en": "within 30 days"}
 
 _IF = {"mr": "चालू केले असल्यास", "en": "if turned on"}
@@ -44,6 +46,9 @@ def _mr(email: str, retention_days: int, photo_days: int) -> str:
 <p>बागमित्र हे संत्रा आणि मोसंबी बागायतदारांसाठी बागेच्या नोंदींचे ॲप आहे. हे धोरण ॲप आणि
 त्याचा सर्व्हर तुमची कोणती माहिती घेतात, ती कुठे ठेवतात, कोणाला जाते आणि तुमचे हक्क काय
 आहेत ते सांगते. हे भारताच्या डिजिटल वैयक्तिक डेटा संरक्षण कायदा २०२३ (DPDP) नुसार आहे.</p>
+<p><b>बागमित्र कोण चालवते:</b> {LEGAL_NAME} (CIN {CIN}), नोंदणीकृत कार्यालय:
+{REGISTERED_PLACE["mr"]}. DPDP कायद्यानुसार तुमच्या माहितीची जबाबदार "डेटा फिड्युशियरी"
+(Data Fiduciary) ही कंपनी आहे. या धोरणात "आम्ही" म्हणजे ही कंपनी.</p>
 
 <h2 id="mr-collect">२. आम्ही कोणती माहिती घेतो आणि का</h2>
 <h3>खाते</h3>
@@ -196,6 +201,9 @@ def _en(email: str, retention_days: int, photo_days: int) -> str:
 <p>BaagMitra is an orchard record app for santra (orange) and mosambi (sweet lime) growers. This
 policy explains what the app and its server collect, where it is stored, who receives it and
 what your rights are, following India's Digital Personal Data Protection Act, 2023 (DPDP).</p>
+<p><b>Who runs BaagMitra:</b> {LEGAL_NAME} (CIN {CIN}), registered office:
+{REGISTERED_PLACE["en"]}. This company is the Data Fiduciary for your data under the DPDP Act.
+"We" in this policy means this company.</p>
 
 <h2 id="en-collect">2. What we collect and why</h2>
 <h3>Account</h3>

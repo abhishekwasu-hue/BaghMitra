@@ -135,10 +135,11 @@ void main() {
     );
     final stored = await _accepted(tester, db);
     expect((stored['trader']! as Map)['posted'], isFalse);
-    // The grievance officer is behind a fold; the owner by default.
-    expect(find.text('BaagMitra चे मालक'), findsNothing);
+    // The grievance officer is behind a fold; the company that owns BaagMitra by default
+    // (owner 2026-12-10, Q166).
+    expect(find.text('NORTHBOUND TECHNOLOGIES PRIVATE LIMITED'), findsNothing);
     await _tap(tester, 'grievance');
-    expect(find.text('BaagMitra चे मालक'), findsOneWidget);
+    expect(find.text('NORTHBOUND TECHNOLOGIES PRIVATE LIMITED'), findsOneWidget);
     await unmountApp(tester);
   });
 

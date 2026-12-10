@@ -3842,7 +3842,7 @@ class AppLocalizationsMr extends AppLocalizations {
   String get mlGrievanceTitle => 'तक्रार अधिकारी';
 
   @override
-  String get mlGrievanceOwner => 'BaagMitra चे मालक';
+  String get mlGrievanceOwner => 'NORTHBOUND TECHNOLOGIES PRIVATE LIMITED';
 
   @override
   String mlGrievanceContact(String contact) {
@@ -4535,7 +4535,7 @@ class AppLocalizationsMr extends AppLocalizations {
   String get mlAppealSent => 'अपील मिळाले';
 
   @override
-  String get mlGrievanceDefault => 'बागमित्रचे मालक';
+  String get mlGrievanceDefault => 'NORTHBOUND TECHNOLOGIES PRIVATE LIMITED';
 
   @override
   String get mlBlock => 'ब्लॉक करा';

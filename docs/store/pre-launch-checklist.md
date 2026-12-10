@@ -33,6 +33,9 @@ Tick a line only after checking it on the real setting (Play Console, server `.e
 - [ ] Data deletion URL (App content → Data deletion): `https://bagmitra.aialgodesk.org/privacy#en-delete`;
       the in-app path Profile → "Delete my account and data" works on a test account.
 - [ ] Developer contact email and (for an organisation account) the D-U-N-S number in Play Console.
+- [ ] The app's owner is NORTHBOUND TECHNOLOGIES PRIVATE LIMITED (CIN U62013ME2026PTC477968), named on
+      the privacy page. Decide whether the Play developer account is an **organisation** account in the
+      company's name (needs the company's D-U-N-S number) or stays personal (OPEN_QUESTIONS Q166 (d)).
 - [ ] **Lawyer review** of the privacy policy and the Data safety answers together, before production
       (OPEN_QUESTIONS Q52; DPDP Act 2023).
 
