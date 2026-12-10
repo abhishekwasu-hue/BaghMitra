@@ -290,8 +290,26 @@ async def test_pages_name_the_company_that_runs_baagmitra(pages: httpx.AsyncClie
     privacy_body = (await pages.get("/privacy")).text
     assert "Data Fiduciary" in privacy_body
     assert "डेटा फिड्युशियरी" in privacy_body
-    assert "Paratwada, Amravati 444805, Maharashtra" in privacy_body
-    assert "परतवाडा, जि. अमरावती ४४४८०५, महाराष्ट्र" in privacy_body
+    # The registered address exactly as on the Certificate of Incorporation (owner 2026-12-10).
+    address = (
+        "CO SHRI SHANKARRAO BHIMR, RAO GAIGOLE CHAKRADHAR NA, Paratwada, Paratwada, "
+        "Amravati- 444805, Maharashtra"
+    )
+    assert privacy_body.count(address) == 2
     # Tax numbers are not published.
     for value in ("AAMCN3901C", "NGPN07547B"):
         assert value not in privacy_body
+
+
+async def test_privacy_page_names_the_grievance_officer_when_set(settings: Settings) -> None:
+    """Owner 2026-12-10: the grievance officer and number are set on the server (Q166)."""
+    async for c in _client(settings):
+        unset = (await c.get("/privacy")).text
+    assert "तक्रार अधिकारी" not in unset
+    assert "Grievance Officer" not in unset
+    settings.market_link_grievance_name = "शरयू <b>गायगोले</b>"
+    settings.market_link_grievance_contact = "8652091107"
+    async for c in _client(settings):
+        body = (await c.get("/privacy")).text
+    assert "तक्रार अधिकारी: शरयू &lt;b&gt;गायगोले&lt;/b&gt;, संपर्क: 8652091107" in body
+    assert "Grievance Officer: शरयू &lt;b&gt;गायगोले&lt;/b&gt;, contact: 8652091107" in body

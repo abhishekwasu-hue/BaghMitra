@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from html import escape
 
-from bagmitra_api.public_pages.entity import CIN, LEGAL_NAME, REGISTERED_PLACE
+from bagmitra_api.public_pages.entity import CIN, LEGAL_NAME, REGISTERED_ADDRESS
 
 LAST_UPDATED = {"mr": "१० डिसेंबर २०२६", "en": "10 December 2026"}
 DELETION_DAYS = {"mr": "३० दिवसांत", "en": "within 30 days"}
@@ -34,10 +34,24 @@ def contact_line(lang: str, email: str) -> str:
     )
 
 
+def grievance_line(lang: str, name: str, contact: str) -> str:
+    """The grievance officer set on the server (MARKET_LINK_GRIEVANCE_NAME / _CONTACT, Q166).
+    Empty name: nothing is shown."""
+    if not name.strip():
+        return ""
+    who = escape(name.strip())
+    reach = escape(contact.strip())
+    if lang == "mr":
+        tail = f", संपर्क: {reach}" if reach else ""
+        return f"<p>तक्रार अधिकारी: {who}{tail}</p>"
+    tail = f", contact: {reach}" if reach else ""
+    return f"<p>Grievance Officer: {who}{tail}</p>"
+
+
 _MARATHI_DIGITS = str.maketrans("0123456789", "०१२३४५६७८९")
 
 
-def _mr(email: str, retention_days: int, photo_days: int) -> str:
+def _mr(email: str, retention_days: int, photo_days: int, grievance: str) -> str:
     i = _if("mr")
     retention_days_mr = str(retention_days).translate(_MARATHI_DIGITS)
     photo_days_mr = str(photo_days).translate(_MARATHI_DIGITS)
@@ -47,7 +61,7 @@ def _mr(email: str, retention_days: int, photo_days: int) -> str:
 त्याचा सर्व्हर तुमची कोणती माहिती घेतात, ती कुठे ठेवतात, कोणाला जाते आणि तुमचे हक्क काय
 आहेत ते सांगते. हे भारताच्या डिजिटल वैयक्तिक डेटा संरक्षण कायदा २०२३ (DPDP) नुसार आहे.</p>
 <p><b>बागमित्र कोण चालवते:</b> {LEGAL_NAME} (CIN {CIN}), नोंदणीकृत कार्यालय:
-{REGISTERED_PLACE["mr"]}. DPDP कायद्यानुसार तुमच्या माहितीची जबाबदार "डेटा फिड्युशियरी"
+{REGISTERED_ADDRESS}. DPDP कायद्यानुसार तुमच्या माहितीची जबाबदार "डेटा फिड्युशियरी"
 (Data Fiduciary) ही कंपनी आहे. या धोरणात "आम्ही" म्हणजे ही कंपनी.</p>
 
 <h2 id="mr-collect">२. आम्ही कोणती माहिती घेतो आणि का</h2>
@@ -190,11 +204,12 @@ security हे आणखी एक संरक्षण म्हणून च
 
 <h2 id="mr-contact">१२. संपर्क</h2>
 {contact_line("mr", email)}
+{grievance}
 <p class="note">शेवटचा बदल: {LAST_UPDATED["mr"]}</p>
 """
 
 
-def _en(email: str, retention_days: int, photo_days: int) -> str:
+def _en(email: str, retention_days: int, photo_days: int, grievance: str) -> str:
     i = _if("en")
     return f"""
 <h2 id="en-about">1. About this policy</h2>
@@ -202,7 +217,7 @@ def _en(email: str, retention_days: int, photo_days: int) -> str:
 policy explains what the app and its server collect, where it is stored, who receives it and
 what your rights are, following India's Digital Personal Data Protection Act, 2023 (DPDP).</p>
 <p><b>Who runs BaagMitra:</b> {LEGAL_NAME} (CIN {CIN}), registered office:
-{REGISTERED_PLACE["en"]}. This company is the Data Fiduciary for your data under the DPDP Act.
+{REGISTERED_ADDRESS}. This company is the Data Fiduciary for your data under the DPDP Act.
 "We" in this policy means this company.</p>
 
 <h2 id="en-collect">2. What we collect and why</h2>
@@ -358,14 +373,23 @@ information.</p>
 
 <h2 id="en-contact">12. Contact</h2>
 {contact_line("en", email)}
+{grievance}
 <p class="note">Last updated: {LAST_UPDATED["en"]}</p>
 """
 
 
-def section(lang: str, email: str, retention_days: int, photo_days: int = 730) -> str:
+def section(
+    lang: str,
+    email: str,
+    retention_days: int,
+    photo_days: int = 730,
+    grievance_officer: tuple[str, str] = ("", ""),
+) -> str:
     """One language's full policy as a `<section>` (anchor `#mr` or `#en`).
     `retention_days`: SYNC_PAYLOAD_RETENTION_DAYS (LD-09); `photo_days`:
-    PHOTO_AI_RETENTION_DAYS (Q135)."""
+    PHOTO_AI_RETENTION_DAYS (Q135); `grievance_officer`: (name, contact) from
+    MARKET_LINK_GRIEVANCE_NAME / _CONTACT (Q166)."""
     write = _mr if lang == "mr" else _en
-    body = write(email, retention_days, photo_days)
+    grievance = grievance_line(lang, *grievance_officer)
+    body = write(email, retention_days, photo_days, grievance)
     return f'<section id="{lang}" lang="{lang}">{body}</section>'

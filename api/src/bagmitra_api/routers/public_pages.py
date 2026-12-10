@@ -2,7 +2,8 @@
 screen and the Play Store listing (OPEN_QUESTIONS Q49). Plain HTML: no auth, no scripts, no
 external assets, and not part of the OpenAPI contract (the app never calls them).
 
-The only setting shown is PRIVACY_CONTACT_EMAIL; nothing else from the environment is read.
+The settings shown are PRIVACY_CONTACT_EMAIL and the grievance officer (MARKET_LINK_GRIEVANCE_NAME /
+_CONTACT, Q166); no other value from the environment is shown.
 The operating company (`public_pages/entity.py`) is named in every footer.
 """
 
@@ -69,6 +70,15 @@ async def privacy_page(
     header = f"<h1>{heading}</h1>{_LANG_LINKS}"
     days = settings.sync_payload_retention_days
     photo_days = settings.photo_ai_retention_days
-    body = "".join(privacy.section(code, email, days, photo_days) for code in langs)
+    body = "".join(
+        privacy.section(
+            code,
+            email,
+            days,
+            photo_days,
+            (settings.market_link_grievance_name, settings.market_link_grievance_contact),
+        )
+        for code in langs
+    )
     footer = f'<a href="/">बागमित्र · BaagMitra</a><br>{entity.footer_line()}'
     return _html(page(lang=langs[0], title=title, header=header, body=body, footer=footer))
