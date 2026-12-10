@@ -47,7 +47,9 @@ jobs:
 
   checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 20 was too tight: on 2026-12-10 the runner was ~1.5x slower and the full suite was cut off
+    # with no failing test (about 10 min of tests on a normal day).
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
