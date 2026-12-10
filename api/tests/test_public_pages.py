@@ -257,8 +257,9 @@ async def test_pages_need_no_auth_load_nothing_and_skip_openapi(pages: httpx.Asy
         assert resp.headers["x-request-id"]
         # Raised from 30 000 for the crop photo analysis text (Q135; Marathi is 3 bytes a letter),
         # to 35 000 for the reactions line (Q146), and to 37 000 for the owner's AI-text
-        # section (2026-11-14, his Marathi words kept as given).
-        assert len(resp.content) < 37_000
+        # section (2026-11-14, his Marathi words kept as given), and to 38 000 for the company
+        # that runs BaagMitra (2026-12-10, Q166).
+        assert len(resp.content) < 38_000
         head = await pages.head(path)
         assert head.status_code == 200
     spec = (await pages.get("/openapi.json")).json()
@@ -278,3 +279,19 @@ def test_contact_email_setting_rejects_markup() -> None:
     with pytest.raises(ValidationError):
         Settings(privacy_contact_email='<b>x</b>@example.org"')
     assert Settings(privacy_contact_email="  a@b.in ").privacy_contact_email == "a@b.in"
+
+
+async def test_pages_name_the_company_that_runs_baagmitra(pages: httpx.AsyncClient) -> None:
+    """Owner 2026-12-10: the company is the owner and the Data Fiduciary (Q166)."""
+    for path in ("/", "/privacy"):
+        body = (await pages.get(path)).text
+        assert "NORTHBOUND TECHNOLOGIES PRIVATE LIMITED" in body, path
+        assert "U62013ME2026PTC477968" in body, path
+    privacy_body = (await pages.get("/privacy")).text
+    assert "Data Fiduciary" in privacy_body
+    assert "डेटा फिड्युशियरी" in privacy_body
+    assert "Paratwada, Amravati 444805, Maharashtra" in privacy_body
+    assert "परतवाडा, जि. अमरावती ४४४८०५, महाराष्ट्र" in privacy_body
+    # Tax numbers are not published.
+    for value in ("AAMCN3901C", "NGPN07547B"):
+        assert value not in privacy_body

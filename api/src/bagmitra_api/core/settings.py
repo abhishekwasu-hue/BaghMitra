@@ -394,8 +394,9 @@ class Settings(BaseSettings):
     # The full terms of use page (the lawyer's text, spec §5 c, Q84). Empty: the app shows its
     # short points and the privacy page only.
     market_link_terms_url: str = ""
-    # Grievance officer shown in the app (IT Rules 2021, spec §4C). Empty: the owner, reached at
-    # PRIVACY_CONTACT_EMAIL. TODO(Q83): an admin-editable record in the admin web.
+    # Grievance officer shown in the app (IT Rules 2021, spec §4C). Empty: the company that owns
+    # BaagMitra (Q166), reached at PRIVACY_CONTACT_EMAIL. TODO(Q83): an admin-editable record in
+    # the admin web.
     market_link_grievance_name: str = Field(default="", max_length=120)
     market_link_grievance_contact: str = Field(default="", max_length=120)
     # Trust and safety (spec v1.5 §4C, IT Rules 2021): a report or appeal is acknowledged

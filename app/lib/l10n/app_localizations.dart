@@ -6780,7 +6780,7 @@ abstract class AppLocalizations {
   /// No description provided for @mlGrievanceOwner.
   ///
   /// In en, this message translates to:
-  /// **'BaagMitra owner'**
+  /// **'NORTHBOUND TECHNOLOGIES PRIVATE LIMITED'**
   String get mlGrievanceOwner;
 
   /// Role home: the grievance officer's phone or email.
@@ -7998,7 +7998,7 @@ abstract class AppLocalizations {
   /// No description provided for @mlGrievanceDefault.
   ///
   /// In en, this message translates to:
-  /// **'Owner of BaagMitra'**
+  /// **'NORTHBOUND TECHNOLOGIES PRIVATE LIMITED'**
   String get mlGrievanceDefault;
 
   /// No description provided for @mlBlock.

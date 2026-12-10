@@ -3,6 +3,7 @@ screen and the Play Store listing (OPEN_QUESTIONS Q49). Plain HTML: no auth, no 
 external assets, and not part of the OpenAPI contract (the app never calls them).
 
 The only setting shown is PRIVACY_CONTACT_EMAIL; nothing else from the environment is read.
+The operating company (`public_pages/entity.py`) is named in every footer.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import HTMLResponse
 
 from bagmitra_api.core.settings import Settings, get_settings
-from bagmitra_api.public_pages import home, privacy
+from bagmitra_api.public_pages import entity, home, privacy
 from bagmitra_api.public_pages.layout import page
 
 router = APIRouter(include_in_schema=False)
@@ -46,7 +47,7 @@ async def home_page() -> HTMLResponse:
         "<p>संत्रा आणि मोसंबी बागायतदारांसाठी · for santra and mosambi growers</p>"
         f"{_LANG_LINKS}"
     )
-    footer = '<a href="/privacy">गोपनीयता धोरण · Privacy policy</a>'
+    footer = f'<a href="/privacy">गोपनीयता धोरण · Privacy policy</a><br>{entity.footer_line()}'
     return _html(page(lang="mr", title="BaagMitra", header=header, body=home.BODY, footer=footer))
 
 
@@ -69,5 +70,5 @@ async def privacy_page(
     days = settings.sync_payload_retention_days
     photo_days = settings.photo_ai_retention_days
     body = "".join(privacy.section(code, email, days, photo_days) for code in langs)
-    footer = '<a href="/">बागमित्र · BaagMitra</a>'
+    footer = f'<a href="/">बागमित्र · BaagMitra</a><br>{entity.footer_line()}'
     return _html(page(lang=langs[0], title=title, header=header, body=body, footer=footer))
