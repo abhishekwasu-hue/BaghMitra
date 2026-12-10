@@ -139,7 +139,10 @@ void main() {
     // (owner 2026-12-10, Q166).
     expect(find.text('NORTHBOUND TECHNOLOGIES PRIVATE LIMITED'), findsNothing);
     await _tap(tester, 'grievance');
-    expect(find.text('NORTHBOUND TECHNOLOGIES PRIVATE LIMITED'), findsOneWidget);
+    expect(
+      find.text('NORTHBOUND TECHNOLOGIES PRIVATE LIMITED'),
+      findsOneWidget,
+    );
     await unmountApp(tester);
   });
 
