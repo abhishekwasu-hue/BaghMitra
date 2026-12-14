@@ -23,6 +23,7 @@ from bagmitra_api.core.settings import Settings, get_settings
 from bagmitra_api.db.session import get_sessionmaker
 from bagmitra_api.feed.ai import AnthropicFeedAi, FeedArticleWriter
 from bagmitra_api.feed.backfill import BackfillOutcome, backfill_news_source
+from bagmitra_api.feed.dedup import AnthropicDuplicateCheck, DuplicateCheck
 from bagmitra_api.feed.gr_portal import FetchOutcome
 from bagmitra_api.feed.models import FeedSource
 from bagmitra_api.feed.news import NewsFeedAdapter, fetch_news_source
@@ -88,11 +89,12 @@ async def article_step(  # noqa: PLR0913 - the run with its clock and optional f
     settings: Settings,
     now: datetime,
     prefilter: HeadlineFilter | None = None,
+    dedup: DuplicateCheck | None = None,
 ) -> tuple[ArticleRun, ArticleRun]:
     """New headlines are judged by the headline filter (Q150) and the kept ones get their
     article; then the held articles are checked again with the current checks (owner
     2026-11-10: every run, no separate command; no model call)."""
-    written = await write_news_articles(session, adapter, writer, settings, now, prefilter)
+    written = await write_news_articles(session, adapter, writer, settings, now, prefilter, dedup)
     await session.commit()
     rechecked = await recheck_held_articles(session, adapter, settings)
     await session.commit()
@@ -126,8 +128,10 @@ async def main() -> int:  # pragma: no cover - thin CLI wrapper
             await session.commit()
             # Q150: the cheap headline filter runs first; the writer sees only useful news.
             prefilter = AnthropicHeadlineFilter(writer) if writer is not None else None
+            # Owner 2026-12-14: a repeat of a recent report is not written again.
+            dedup = AnthropicDuplicateCheck(writer) if writer is not None else None
             articles, rechecked = await article_step(
-                session, adapter, writer, settings, datetime.now(UTC), prefilter
+                session, adapter, writer, settings, datetime.now(UTC), prefilter, dedup
             )
             threads = await thread_step(
                 session, AnthropicThreader(writer) if writer is not None else None

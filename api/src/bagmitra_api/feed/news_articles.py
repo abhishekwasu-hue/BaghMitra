@@ -54,10 +54,12 @@ from bagmitra_api.feed.ai import (
     unusable_text,
 )
 from bagmitra_api.feed.article import ArticleError, ArticleSet, check_articles, parse_articles
+from bagmitra_api.feed.dedup import DUPLICATE, DuplicateCheck, recent_reports, similar
 from bagmitra_api.feed.extract import html_text
 from bagmitra_api.feed.gr_portal import FetchFailedError
 from bagmitra_api.feed.models import FeedItem, FeedItemI18n, FeedReviewEvent, FeedSource
 from bagmitra_api.feed.news import NewsFeedAdapter
+from bagmitra_api.feed.threads import topic_text
 
 ATTEMPT = "ai_article"
 RECHECK = "ai_article_recheck"
@@ -203,6 +205,10 @@ class ArticleRun:
     # Message Batches: items sent this run, and items in batches still processing.
     submitted: int = 0
     pending: int = 0
+    # Owner 2026-12-14: headlines drafted as a repeat of a recent report (feed/dedup.py),
+    # and duplicate checks the model could not answer (the item was then written).
+    duplicates: int = 0
+    duplicate_errors: int = 0
 
 
 def _event(
@@ -612,6 +618,46 @@ async def _submit(  # noqa: PLR0913 - the run's tools
     run.submitted += len(sent)
 
 
+async def _drop_duplicates(  # noqa: PLR0913 - the run's tools
+    session: AsyncSession,
+    items: Sequence[FeedItem],
+    check: DuplicateCheck,
+    now: datetime,
+    in_flight: Collection[uuid.UUID],
+    run: ArticleRun,
+) -> list[FeedItem]:
+    """The items to write: a headline that repeats a recent report is drafted without a page
+    fetch or writer call (not counted against FEED_AI_DAILY_ITEMS); an unsure answer or a
+    model error keeps it."""
+    reports = await recent_reports(session, now, in_flight, written=ATTEMPT)
+    kept: list[FeedItem] = []
+    for item in items:
+        text = await topic_text(session, item)
+        found = similar(text, reports) if text is not None else []
+        index = None
+        if text is not None and found:
+            try:
+                index = await check.same_story(text, found)
+            except AiUnavailableError:
+                run.duplicate_errors += 1
+        if text is None or index is None or not 0 <= index < len(found):
+            kept.append(item)
+            if text is not None:
+                reports.insert(0, text)  # a later headline of this run may repeat it
+            continue
+        match = found[index].title
+        item.status = "draft"
+        session.add(_event(item, DUPLICATE, now, match=match[:300], candidates=len(found)))
+        session.add(
+            _event(
+                item, ATTEMPT, now, result="draft", reason=f"{PREFILTER}duplicate: {match}"[:300]
+            )
+        )
+        run.duplicates += 1
+    await session.flush()
+    return kept
+
+
 async def write_news_articles(  # noqa: PLR0913 - the run with its clock and optional filter
     session: AsyncSession,
     adapter: NewsFeedAdapter,
@@ -619,9 +665,11 @@ async def write_news_articles(  # noqa: PLR0913 - the run with its clock and opt
     settings: Settings,
     now: datetime,
     prefilter: HeadlineFilter | None = None,
+    dedup: DuplicateCheck | None = None,
 ) -> ArticleRun:
-    """With `prefilter` (Q150) the headlines are judged first and only kept ones are written.
-    A writer that can batch collects ended batches first and, with FEED_AI_BATCH, submits."""
+    """With `prefilter` (Q150) the headlines are judged first and only kept ones are written;
+    with `dedup` a repeat of a recent report is not written again. A writer that can batch
+    collects ended batches first and, with FEED_AI_BATCH, submits."""
     run = ArticleRun()
     if writer is None:
         run.skipped_reason = "FEED_AI_API_KEY is not set"
@@ -636,6 +684,8 @@ async def write_news_articles(  # noqa: PLR0913 - the run with its clock and opt
         run.skipped_reason = "daily AI limit reached"
         return run
     waiting = await _waiting(session, room, relevant_only=prefilter is not None, exclude=open_items)
+    if dedup is not None:
+        waiting = await _drop_duplicates(session, waiting, dedup, now, open_items, run)
     if settings.feed_ai_batch and isinstance(writer, BatchArticleWriter):
         await _submit(session, waiting, adapter, writer, now, run)
         await session.flush()

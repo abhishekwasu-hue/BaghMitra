@@ -276,6 +276,18 @@ politics, elections, political personalities) and a short reason.
 | `FEED_AI_FILTER_DAILY_CALLS` | 50 | Filter calls (40 headlines each) per UTC day, counted from the `ai_prefilter` events. Reached: unjudged headlines wait for the next UTC day (none is written unjudged); `0` stops new articles |
 | `FEED_AI_MIN_PRIORITY` | 2 | Owner 2026-12-14 ("small but sweet"). The filter also rates each relevant headline: **3** changes something for farmers now (scheme, subsidy, payment, relief, deadline, insurance, input rule, market or procurement decision, pest / disease outbreak, weather warning); **2** practical farming knowledge for Maharashtra growers; **1** of little use (events, conferences, awards, visits, statistics with nothing to act on, another state only). Below this value the headline is drafted (`ai_article` draft, reason `prefilter: low priority (n): …`) without a writer call. The writer takes the highest priority first, then the newest; a verdict from before priorities counts as 2. `3` = only what changes something for farmers |
 
+**Same story, second link** (owner 2026-12-14, `feed/dedup.py`). Before the writer, each headline
+about to be written is compared with the recent reports: news threads of the last 7 days, news
+published or sent for review without a thread yet, items in an open batch and headlines already
+taken in the same run. Only reports sharing a number or two word stems with it are candidates (no
+candidate: no model call); then one small `FEED_CLASSIFY_MODEL` answer says which report it repeats,
+or `new`. A repeat is drafted (`ai_duplicate` event with the `match`; `ai_article` draft, reason
+`prefilter: duplicate: <title>`) with no page fetch and no writer call, and does not count
+against `FEED_AI_DAILY_ITEMS`. Only the SAME report with nothing new is a repeat: a later development
+(money released, a deadline extended, a new amount or place), an unsure answer and every model error
+keep the item, which is then written as before. Run JSON: `duplicates`, `duplicate_errors`. On
+1-15 Dec the threads held 66 such extra articles.
+
 Summary line: `"filter": {"calls": n, "relevant": n, "dropped": n, "errors": n}` inside the second
 JSON line (this run's counts; `drafted` counts only the writer's own drafts).
 
