@@ -339,5 +339,5 @@ async def test_a_refused_answer_whose_direct_call_fails_waits_for_a_later_run(
         run = await write_news_articles(session, site, writer, settings(feed_ai_daily_items=1), NOW)
         assert run.retry == 1
         assert a1.status == "in_review"
-        results = [d.get("result") for k, d in await events(session, a1) if k == "ai_article"]
+        results = [str(d.get("result")) for k, d in await events(session, a1) if k == "ai_article"]
         assert sorted(results) == ["refused", "retry"]
