@@ -17,6 +17,15 @@ FILTER review event, so a headline is classified once; at most FEED_AI_FILTER_DA
 filter calls per UTC day (counted from those events). A filter error stops the filter for the
 run and is never a verdict: the unclassified headlines wait for the next run, and only items
 with a `relevant` verdict reach the writer.
+
+Message Batches (owner 2026-12-14, FEED_AI_BATCH, default on): the writer's requests go
+through the Message Batches API at half the price. A run first collects the batches that
+earlier runs submitted and have ended (the page is fetched again, as the text is never
+stored, and the answer goes through the same checks), then submits the waiting items as one
+new batch: one SUBMIT event per item, counted against FEED_AI_DAILY_ITEMS when submitted.
+Collected answers carry the batch id on their ATTEMPT event and are not counted again. A
+batch request has no refusal fallback, so a refused answer is asked once more as a direct
+call (with the fallback); a batch error or expiry leaves the item waiting (not billed).
 """
 
 from __future__ import annotations
@@ -24,9 +33,9 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from typing import Any, Protocol
 
 from sqlalchemy import func, select
@@ -35,9 +44,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from bagmitra_api.core.settings import Settings
 from bagmitra_api.feed.ai import (
     UNUSABLE,
+    AiRefusedError,
     AiUnavailableError,
     AnthropicFeedAi,
+    BatchArticleWriter,
+    BatchResult,
     FeedArticleWriter,
+    article_from_message,
     unusable_text,
 )
 from bagmitra_api.feed.article import ArticleError, ArticleSet, check_articles, parse_articles
@@ -48,6 +61,10 @@ from bagmitra_api.feed.news import NewsFeedAdapter
 
 ATTEMPT = "ai_article"
 RECHECK = "ai_article_recheck"
+# Owner 2026-12-14: an item sent in a Message Batch (detail: batch id). Batches end within
+# 24 h; a submission not collected within BATCH_WINDOW makes the item wait again.
+SUBMIT = "ai_article_batch"
+BATCH_WINDOW = timedelta(days=3)
 MAX_PAGE_BYTES = 2 * 1024 * 1024
 # Attempts that end the item's AI step (an unavailable model is tried again next run).
 FINAL = ("published", "held", "draft", "review")
@@ -167,6 +184,9 @@ class ArticleRun:
     retry: int = 0
     skipped_reason: str | None = None
     filter: FilterRun = field(default_factory=FilterRun)
+    # Message Batches: items sent this run, and items in batches still processing.
+    submitted: int = 0
+    pending: int = 0
 
 
 def _event(
@@ -187,18 +207,48 @@ def _day_start(now: datetime) -> datetime:
 
 
 async def _calls_today(session: AsyncSession, now: datetime) -> int:
-    """Writer calls today; the filter's drafts (reason "prefilter: ...") made none."""
+    """Writer calls today: direct calls and items submitted in a batch. The filter's drafts
+    (reason "prefilter: ...") made none; a collected batch answer was counted when sent."""
     reason = func.coalesce(FeedReviewEvent.detail["reason"].as_string(), "")
     count = await session.scalar(
         select(func.count())
         .select_from(FeedReviewEvent)
         .where(
-            FeedReviewEvent.kind == ATTEMPT,
             FeedReviewEvent.created_at >= _day_start(now),
-            reason.not_like(f"{PREFILTER}%"),
+            (FeedReviewEvent.kind == SUBMIT)
+            | (
+                (FeedReviewEvent.kind == ATTEMPT)
+                & reason.not_like(f"{PREFILTER}%")
+                & FeedReviewEvent.detail["batch"].as_string().is_(None)
+            ),
         )
     )
     return int(count or 0)
+
+
+async def _open_batches(session: AsyncSession, now: datetime) -> dict[str, list[uuid.UUID]]:
+    """Item ids by batch id: submitted within BATCH_WINDOW and not collected yet."""
+    since = now - BATCH_WINDOW
+    batch = FeedReviewEvent.detail["batch"].as_string()
+    rows = await session.execute(
+        select(FeedReviewEvent.kind, FeedReviewEvent.item_id, batch).where(
+            FeedReviewEvent.kind.in_((SUBMIT, ATTEMPT)),
+            FeedReviewEvent.created_at >= since,
+            batch.is_not(None),
+        )
+    )
+    sent: dict[tuple[uuid.UUID, str], None] = {}
+    done: set[tuple[uuid.UUID, str]] = set()
+    for kind, item_id, batch_id in rows.tuples():
+        if kind == SUBMIT:
+            sent[(item_id, batch_id)] = None
+        else:
+            done.add((item_id, batch_id))
+    found: dict[str, list[uuid.UUID]] = {}
+    for item_id, batch_id in sent:
+        if (item_id, batch_id) not in done:
+            found.setdefault(batch_id, []).append(item_id)
+    return found
 
 
 async def _filter_calls_today(session: AsyncSession, now: datetime) -> int:
@@ -212,10 +262,15 @@ async def _filter_calls_today(session: AsyncSession, now: datetime) -> int:
 
 
 async def _waiting(
-    session: AsyncSession, limit: int, *, relevant_only: bool = False, unclassified: bool = False
+    session: AsyncSession,
+    limit: int,
+    *,
+    relevant_only: bool = False,
+    unclassified: bool = False,
+    exclude: Collection[uuid.UUID] = (),
 ) -> list[FeedItem]:
     """Waiting news items, newest first; `relevant_only`: only those the filter kept;
-    `unclassified`: only those it has not judged yet."""
+    `unclassified`: only those it has not judged yet; `exclude`: items in an open batch."""
     finished = select(FeedReviewEvent.item_id).where(
         FeedReviewEvent.kind == ATTEMPT,
         FeedReviewEvent.detail["result"].as_string().in_(FINAL),
@@ -230,6 +285,8 @@ async def _waiting(
             FeedItem.id.not_in(finished),
         )
     )
+    if exclude:
+        query = query.where(FeedItem.id.not_in(list(exclude)))
     if relevant_only or unclassified:
         judged = FeedReviewEvent.detail["result"].as_string()
         verdicts = select(FeedReviewEvent.item_id).where(FeedReviewEvent.kind == FILTER)
@@ -349,32 +406,30 @@ async def _store(session: AsyncSession, item: FeedItem, result: ArticleSet) -> N
         row.article = article.as_json()
 
 
-async def _one(  # noqa: PLR0911, PLR0913 - one item of the run (one outcome per step)
-    session: AsyncSession,
-    item: FeedItem,
-    adapter: NewsFeedAdapter,
-    writer: FeedArticleWriter,
-    settings: Settings,
-    now: datetime,
-) -> str:
+async def _fetched(adapter: NewsFeedAdapter, item: FeedItem) -> str | None:
+    """The page's visible text (its hash and size kept, never the text); None when the page
+    cannot be read: the item is then held with the reason."""
     try:
         data = await _page(adapter, item.url)
     except FetchFailedError as exc:
         item.status = "held"
         item.check_issues = [{"kind": "fetch", "text": exc.reason[:500], "where": "page"}]
-        return "held"
+        return None
     item.raw_hash, item.raw_bytes = hashlib.sha256(data).hexdigest(), len(data)
-    text = html_text(data)
-    try:
-        result = await writer.write_article(text, source_url=item.url)
-    except UNUSABLE as exc:
-        # Billed, and the same request would answer the same: held for a person, not re-sent.
-        item.status = "held"
-        item.check_issues = [{"kind": "ai", "text": unusable_text(exc), "where": "article"}]
-        return "held"
-    except AiUnavailableError as exc:
-        session.add(_event(item, ATTEMPT, now, result="retry", reason=str(exc)[:300]))
-        return "retry"
+    return html_text(data)
+
+
+def _unusable(item: FeedItem, exc: Exception) -> str:
+    # Billed, and the same request would answer the same: held for a person, not re-sent.
+    item.status = "held"
+    item.check_issues = [{"kind": "ai", "text": unusable_text(exc), "where": "article"}]
+    return "held"
+
+
+async def _finish(
+    session: AsyncSession, item: FeedItem, text: str, result: ArticleSet, settings: Settings
+) -> str:
+    """The writer's answer checked against the page text: draft, held, review or published."""
     if not result.relevant or result.political:
         item.status = "draft"
         return "draft"
@@ -391,6 +446,135 @@ async def _one(  # noqa: PLR0911, PLR0913 - one item of the run (one outcome per
     return "published"
 
 
+async def _one(  # noqa: PLR0913 - one item of the run (one outcome per step)
+    session: AsyncSession,
+    item: FeedItem,
+    adapter: NewsFeedAdapter,
+    writer: FeedArticleWriter,
+    settings: Settings,
+    now: datetime,
+) -> str:
+    text = await _fetched(adapter, item)
+    if text is None:
+        return "held"
+    try:
+        result = await writer.write_article(text, source_url=item.url)
+    except UNUSABLE as exc:
+        return _unusable(item, exc)
+    except AiUnavailableError as exc:
+        session.add(_event(item, ATTEMPT, now, result="retry", reason=str(exc)[:300]))
+        return "retry"
+    return await _finish(session, item, text, result, settings)
+
+
+def _count(run: ArticleRun, outcome: str) -> None:
+    run.published += outcome == "published"
+    run.held += outcome == "held"
+    run.drafted += outcome == "draft"
+    run.retry += outcome == "retry"
+
+
+async def _collected(  # noqa: PLR0913 - one batch answer with the run's tools
+    session: AsyncSession,
+    item: FeedItem,
+    answer: BatchResult | None,
+    adapter: NewsFeedAdapter,
+    writer: FeedArticleWriter,
+    settings: Settings,
+    now: datetime,
+) -> str:
+    """One item's batch answer to its outcome. Not succeeded: the item waits again (a batch
+    error or expiry is not billed). Refused: asked once more directly, with the fallback."""
+    if answer is None or answer.kind != "succeeded" or answer.message is None:
+        return "retry"
+    try:
+        result = article_from_message(answer.message)
+    except AiRefusedError:
+        outcome = await _one(session, item, adapter, writer, settings, now)
+        if outcome != "retry":
+            session.add(_event(item, ATTEMPT, now, result=outcome))
+        return f"refused:{outcome}"
+    except UNUSABLE as exc:
+        return _unusable(item, exc)
+    text = await _fetched(adapter, item)
+    if text is None:
+        return "held"
+    return await _finish(session, item, text, result, settings)
+
+
+async def _collect(  # noqa: PLR0913 - the run's tools
+    session: AsyncSession,
+    adapter: NewsFeedAdapter,
+    writer: BatchArticleWriter,
+    settings: Settings,
+    now: datetime,
+    run: ArticleRun,
+) -> set[uuid.UUID]:
+    """Collect the ended batches; the ids of items still in a processing batch."""
+    still: set[uuid.UUID] = set()
+    for batch_id, ids in (await _open_batches(session, now)).items():
+        try:
+            answers = await writer.batch_results(batch_id)
+        except AiUnavailableError:
+            answers = None  # not reachable now: collected on a later run
+        if answers is None:
+            still.update(ids)
+            run.pending += len(ids)
+            continue
+        for item in await session.scalars(select(FeedItem).where(FeedItem.id.in_(ids))):
+            if item.status != "in_review":  # changed by a person meanwhile: answer unused
+                session.add(_event(item, ATTEMPT, now, result="skipped", batch=batch_id))
+                continue
+            answer = answers.get(item.id.hex)
+            outcome = await _collected(session, item, answer, adapter, writer, settings, now)
+            if outcome.startswith("refused:"):
+                session.add(_event(item, ATTEMPT, now, result="refused", batch=batch_id))
+                _count(run, outcome.removeprefix("refused:"))
+            elif outcome == "retry":
+                reason = f"batch {answer.kind}: {answer.error}" if answer else "batch: no result"
+                session.add(
+                    _event(item, ATTEMPT, now, result="retry", batch=batch_id, reason=reason[:300])
+                )
+                _count(run, outcome)
+            else:
+                session.add(_event(item, ATTEMPT, now, result=outcome, batch=batch_id))
+                _count(run, outcome)
+            await session.flush()
+    return still
+
+
+async def _submit(  # noqa: PLR0913 - the run's tools
+    session: AsyncSession,
+    items: Sequence[FeedItem],
+    adapter: NewsFeedAdapter,
+    writer: BatchArticleWriter,
+    now: datetime,
+    run: ArticleRun,
+) -> None:
+    """The waiting items' requests as one Message Batch (pages that cannot be read are held)."""
+    requests: list[tuple[str, dict[str, Any]]] = []
+    sent: list[FeedItem] = []
+    for item in items:
+        text = await _fetched(adapter, item)
+        if text is None:
+            session.add(_event(item, ATTEMPT, now, result="held"))
+            run.held += 1
+            continue
+        requests.append((item.id.hex, writer.article_request(text, source_url=item.url)))
+        sent.append(item)
+    if not requests:
+        return
+    try:
+        batch_id = await writer.submit_batch(requests)
+    except AiUnavailableError as exc:
+        for item in sent:
+            session.add(_event(item, ATTEMPT, now, result="retry", reason=str(exc)[:300]))
+        run.retry += len(sent)
+        return
+    session.add_all(_event(item, SUBMIT, now, batch=batch_id) for item in sent)
+    run.submitted += len(sent)
+
+
 async def write_news_articles(  # noqa: PLR0913 - the run with its clock and optional filter
     session: AsyncSession,
     adapter: NewsFeedAdapter,
@@ -399,25 +583,31 @@ async def write_news_articles(  # noqa: PLR0913 - the run with its clock and opt
     now: datetime,
     prefilter: HeadlineFilter | None = None,
 ) -> ArticleRun:
-    """With `prefilter` (Q150) the headlines are judged first and only kept ones are written."""
+    """With `prefilter` (Q150) the headlines are judged first and only kept ones are written.
+    A writer that can batch collects ended batches first and, with FEED_AI_BATCH, submits."""
     run = ArticleRun()
     if writer is None:
         run.skipped_reason = "FEED_AI_API_KEY is not set"
         return run
     if prefilter is not None:
         await _prefilter(session, prefilter, settings, now, run.filter)
+    open_items: set[uuid.UUID] = set()
+    if isinstance(writer, BatchArticleWriter):
+        open_items = await _collect(session, adapter, writer, settings, now, run)
     room = settings.feed_ai_daily_items - await _calls_today(session, now)
     if room <= 0:
         run.skipped_reason = "daily AI limit reached"
         return run
-    for item in await _waiting(session, room, relevant_only=prefilter is not None):
+    waiting = await _waiting(session, room, relevant_only=prefilter is not None, exclude=open_items)
+    if settings.feed_ai_batch and isinstance(writer, BatchArticleWriter):
+        await _submit(session, waiting, adapter, writer, now, run)
+        await session.flush()
+        return run
+    for item in waiting:
         outcome = await _one(session, item, adapter, writer, settings, now)
         if outcome != "retry":
             session.add(_event(item, ATTEMPT, now, result=outcome))
-        run.published += outcome == "published"
-        run.held += outcome == "held"
-        run.drafted += outcome == "draft"
-        run.retry += outcome == "retry"
+        _count(run, outcome)
         await session.flush()
     return run
 

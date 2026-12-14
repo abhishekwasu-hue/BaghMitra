@@ -223,12 +223,32 @@ with the reasons (admin web, status filter "held"). The page text is never store
 | `.env` | Default | Meaning |
 |---|---|---|
 | `FEED_AI_DAILY_ITEMS` | 30 | Articles requested from the model per UTC day |
+| `FEED_AI_BATCH` | true | Articles through the Message Batches API (half price; see below). `false`: one direct call per item |
 | `FEED_AUTO_PUBLISH` | true | `false`: checked articles wait for a `feed_admin` approval |
 | `FEED_ARTICLE_MAX_TOKENS` | 16000 | Model output limit per article set (thinking included) |
 | `FEED_ARTICLE_TIMEOUT_SECONDS` | 300 | How long one article request may take |
 
 Log: `/var/log/bagmitra-feed-news.log` (second JSON line: published / held / drafted / retry,
-and `filter` below).
+`submitted` / `pending` (batches, below) and `filter` below).
+
+**Message Batches** (owner 2026-12-14, Q167a; `FEED_AI_BATCH=true`, the default). The writer's
+requests go through the Anthropic Message Batches API at **half the price** (same model, prompt
+and checks). Each news run (every 6 h):
+1. collects the batches that earlier runs sent and that have ended: the page is read again (its
+   text is never stored), the answer goes through the same checks, and the item is published,
+   held or drafted as with a direct call (`ai_article` event with the `batch` id);
+2. sends the waiting items as one new batch (`ai_article_batch` event per item, with the `batch`
+   id). These count against `FEED_AI_DAILY_ITEMS` when sent; collecting does not count again.
+
+- An article therefore appears one or more runs later (most batches end within an hour; at most
+  24 h), not in the same run.
+- A batch has no refusal fallback, so a refused answer is asked once more as a direct call (with
+  the fallback). A cut-off or wrongly shaped answer is held (`AI answer not usable`, below).
+- A batch error, expiry or missing result leaves the item waiting; it is sent again (not billed).
+- A batch not collected within 3 days (the API unreachable) lets its items be sent again.
+- An item a person changed while its batch was processing is left as the person set it
+  (`ai_article` result `skipped`).
+- `FEED_AI_BATCH=false` goes back to direct calls; batches already sent are still collected.
 Set a monthly spend limit in the Anthropic console.
 
 **Headline filter before the writer** (owner 2026-11-13, OPEN_QUESTIONS Q150). Before any page is

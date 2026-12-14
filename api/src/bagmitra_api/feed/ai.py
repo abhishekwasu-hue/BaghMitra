@@ -11,9 +11,9 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
-from typing import Annotated, Any, Protocol
+from typing import Annotated, Any, Protocol, runtime_checkable
 
 import httpx
 from fastapi import Depends
@@ -119,6 +119,17 @@ class FeedSummariser(Protocol):
 
 class FeedArticleWriter(Protocol):
     async def write_article(self, text: str, *, source_url: str) -> ArticleSet: ...
+
+
+@runtime_checkable
+class BatchArticleWriter(FeedArticleWriter, Protocol):
+    """An article writer that can also ask through the Message Batches API."""
+
+    def article_request(self, text: str, *, source_url: str) -> dict[str, Any]: ...
+
+    async def submit_batch(self, requests: Sequence[tuple[str, dict[str, Any]]]) -> str: ...
+
+    async def batch_results(self, batch_id: str) -> dict[str, BatchResult] | None: ...
 
 
 class KnowledgeWriter(Protocol):
@@ -283,6 +294,40 @@ async def messages_text(  # noqa: PLR0913 - the one Messages API call of the rep
     return text
 
 
+def article_from_text(answer: str) -> ArticleSet:
+    try:
+        return parse_articles(_json_object(answer))
+    except (ArticleError, AiUnavailableError) as exc:
+        # The model answered, but not as asked: not an outage, so not asked again.
+        raise AiBadAnswerError(f"article JSON: {exc}") from exc
+
+
+@dataclass(frozen=True, slots=True)
+class BatchResult:
+    """One Message Batches result: `kind` succeeded / errored / canceled / expired."""
+
+    kind: str
+    message: dict[str, Any] | None = None
+    error: str = ""
+
+
+def article_from_message(message: dict[str, Any]) -> ArticleSet:
+    """The article set of a batch's succeeded message, with the errors of a direct call
+    (AiRefusedError, AiCutOffError, AiBadAnswerError: all billed)."""
+    stop = message.get("stop_reason")
+    if stop == "refusal":
+        raise AiRefusedError("model declined the request")
+    if stop == "max_tokens":
+        raise AiCutOffError("answer cut off at max_tokens")
+    blocks = message.get("content")
+    text = "".join(
+        str(b.get("text", ""))
+        for b in (blocks if isinstance(blocks, list) else [])
+        if isinstance(b, dict) and b.get("type") == "text"
+    )
+    return article_from_text(text)
+
+
 class AnthropicFeedAi:
     """Classifier (cheap model) and summariser (stronger model) over the Messages API."""
 
@@ -290,26 +335,26 @@ class AnthropicFeedAi:
         self._http = http
         self._settings = settings
 
-    async def _ask(  # noqa: PLR0913 - one request shape for every prompt
+    def _headers(self) -> dict[str, str]:
+        return {
+            "x-api-key": self._settings.feed_ai_api_key.get_secret_value(),
+            "anthropic-version": ANTHROPIC_VERSION,
+            "content-type": "application/json",
+        }
+
+    def _body(  # noqa: PLR0913 - one request shape for every prompt
         self,
         model: str,
         system: str,
         text: str,
         *,
-        fallback: bool,
         max_tokens: int | None = None,
         source_url: str | None = None,
         schema: dict[str, Any] | None = None,
-        wait_seconds: float | None = None,
         question: str | None = None,
         effort: str | None = None,
-    ) -> str:
+    ) -> dict[str, Any]:
         s = self._settings
-        headers = {
-            "x-api-key": s.feed_ai_api_key.get_secret_value(),
-            "anthropic-version": ANTHROPIC_VERSION,
-            "content-type": "application/json",
-        }
         body: dict[str, Any] = {
             "model": model,
             "max_tokens": max_tokens or s.feed_ai_max_tokens,
@@ -330,14 +375,46 @@ class AnthropicFeedAi:
             body["output_config"] = {"format": {"type": "json_schema", "schema": schema}}
         if effort is not None:
             body["output_config"] = {**body.get("output_config", {}), "effort": effort}
+        return body
+
+    async def _send(
+        self, body: dict[str, Any], *, fallback: bool, wait_seconds: float | None = None
+    ) -> str:
+        s = self._settings
         return await messages_text(
             self._http,
             base_url=s.feed_ai_base_url,
-            headers=headers,
+            headers=self._headers(),
             body=body,
             fallback=fallback,
             read_seconds=wait_seconds or s.feed_ai_timeout_seconds,
         )
+
+    async def _ask(  # noqa: PLR0913 - one request shape for every prompt
+        self,
+        model: str,
+        system: str,
+        text: str,
+        *,
+        fallback: bool,
+        max_tokens: int | None = None,
+        source_url: str | None = None,
+        schema: dict[str, Any] | None = None,
+        wait_seconds: float | None = None,
+        question: str | None = None,
+        effort: str | None = None,
+    ) -> str:
+        body = self._body(
+            model,
+            system,
+            text,
+            max_tokens=max_tokens,
+            source_url=source_url,
+            schema=schema,
+            question=question,
+            effort=effort,
+        )
+        return await self._send(body, fallback=fallback, wait_seconds=wait_seconds)
 
     async def classify(self, text: str) -> Classification:
         answer = await self._ask(
@@ -345,24 +422,81 @@ class AnthropicFeedAi:
         )
         return parse_classification(_json_object(answer))
 
-    async def write_article(self, text: str, *, source_url: str) -> ArticleSet:
-        """Spec v1.6: the article set (mr / hi / en) for one news source page."""
+    def article_request(self, text: str, *, source_url: str) -> dict[str, Any]:
+        """The Messages API body that asks for one news page's article set: the same for a
+        direct call and a Message Batches request."""
         s = self._settings
-        answer = await self._ask(
+        return self._body(
             s.feed_summarise_model,
             ARTICLE_PROMPT,
             text,
-            fallback=True,
             max_tokens=s.feed_article_max_tokens,
             source_url=source_url,
             schema=ARTICLE_SCHEMA,
-            wait_seconds=s.feed_article_timeout_seconds,
         )
+
+    async def write_article(self, text: str, *, source_url: str) -> ArticleSet:
+        """Spec v1.6: the article set (mr / hi / en) for one news source page."""
+        answer = await self._send(
+            self.article_request(text, source_url=source_url),
+            fallback=True,
+            wait_seconds=self._settings.feed_article_timeout_seconds,
+        )
+        return article_from_text(answer)
+
+    # Message Batches (owner 2026-12-14: articles at the batch price) ---------------------------
+
+    def _batches_url(self) -> str:
+        return f"{self._settings.feed_ai_base_url.rstrip('/')}/v1/messages/batches"
+
+    async def _batch_call(self, method: str, url: str, body: Any = None) -> httpx.Response:
         try:
-            return parse_articles(_json_object(answer))
-        except (ArticleError, AiUnavailableError) as exc:
-            # The model answered, but not as asked: not an outage, so not asked again.
-            raise AiBadAnswerError(f"article JSON: {exc}") from exc
+            response = await self._http.request(
+                method,
+                url,
+                headers=self._headers(),
+                json=body,
+                timeout=self._settings.feed_ai_timeout_seconds,
+            )
+        except httpx.HTTPError as exc:
+            raise AiUnavailableError(f"{type(exc).__name__}: {exc}") from exc
+        if response.status_code != httpx.codes.OK:
+            raise _http_error(response)
+        return response
+
+    async def submit_batch(self, requests: Sequence[tuple[str, dict[str, Any]]]) -> str:
+        """POST one Message Batch of (custom_id, body) requests; its batch id. A batch request
+        takes no refusal fallback (the API refuses `fallbacks` there)."""
+        body = {"requests": [{"custom_id": cid, "params": params} for cid, params in requests]}
+        response = await self._batch_call("POST", self._batches_url(), body)
+        try:
+            return str(response.json()["id"])
+        except (ValueError, KeyError, TypeError) as exc:
+            raise AiUnavailableError(f"unreadable batch answer: {type(exc).__name__}") from exc
+
+    async def batch_results(self, batch_id: str) -> dict[str, BatchResult] | None:
+        """The results of an ended batch by custom_id; None while it is still processing."""
+        url = f"{self._batches_url()}/{batch_id}"
+        try:
+            info = (await self._batch_call("GET", url)).json()
+            if info.get("processing_status") != "ended":
+                return None
+            lines = await self._batch_call("GET", str(info.get("results_url") or f"{url}/results"))
+            rows = [json.loads(line) for line in lines.text.splitlines() if line.strip()]
+        except (ValueError, AttributeError) as exc:
+            raise AiUnavailableError(f"unreadable batch answer: {type(exc).__name__}") from exc
+        found: dict[str, BatchResult] = {}
+        for row in rows:
+            result = row.get("result") if isinstance(row, dict) else None
+            if not isinstance(result, dict):
+                continue
+            message, error = result.get("message"), result.get("error")
+            found[str(row.get("custom_id"))] = BatchResult(
+                kind=str(result.get("type") or "unknown"),
+                message=message if isinstance(message, dict) else None,
+                error=json.dumps(error)[:300] if error else "",
+            )
+        return found
 
     async def write_knowledge(self, text: str, *, topic: str) -> KnowledgeSet:
         """Owner 2026-11-11: one knowledge article set (mr / hi / en) from the cards' checked

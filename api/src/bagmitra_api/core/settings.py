@@ -222,6 +222,10 @@ class Settings(BaseSettings):
     feed_article_timeout_seconds: float = 300.0
     # At most this many article requests to the model per UTC day (cost bound).
     feed_ai_daily_items: int = Field(default=30, ge=0)
+    # Owner 2026-12-14: news articles go through the Message Batches API (half the price);
+    # a run submits the waiting items and a later run collects the answers (up to 24 h).
+    # false = one direct call per item, answered in the same run.
+    feed_ai_batch: bool = True
     # Q150: headline filter calls (FEED_CLASSIFY_MODEL, ~40 news headlines each) per UTC day
     # before the article writer; counted apart from FEED_AI_DAILY_ITEMS. Reached = the
     # unclassified headlines wait for the next day (none is written unclassified).
