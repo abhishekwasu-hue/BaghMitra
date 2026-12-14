@@ -274,6 +274,7 @@ politics, elections, political personalities) and a short reason.
 | `.env` | Default | Meaning |
 |---|---|---|
 | `FEED_AI_FILTER_DAILY_CALLS` | 50 | Filter calls (40 headlines each) per UTC day, counted from the `ai_prefilter` events. Reached: unjudged headlines wait for the next UTC day (none is written unjudged); `0` stops new articles |
+| `FEED_AI_MIN_PRIORITY` | 2 | Owner 2026-12-14 ("small but sweet"). The filter also rates each relevant headline: **3** changes something for farmers now (scheme, subsidy, payment, relief, deadline, insurance, input rule, market or procurement decision, pest / disease outbreak, weather warning); **2** practical farming knowledge for Maharashtra growers; **1** of little use (events, conferences, awards, visits, statistics with nothing to act on, another state only). Below this value the headline is drafted (`ai_article` draft, reason `prefilter: low priority (n): …`) without a writer call. The writer takes the highest priority first, then the newest; a verdict from before priorities counts as 2. `3` = only what changes something for farmers |
 
 Summary line: `"filter": {"calls": n, "relevant": n, "dropped": n, "errors": n}` inside the second
 JSON line (this run's counts; `drafted` counts only the writer's own drafts).

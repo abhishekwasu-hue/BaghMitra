@@ -36,12 +36,20 @@ CRICKET = "Cricket team wins the series"
 RALLY = "Party leader holds a rally before the election"
 
 
+SUBSIDY = "Drip irrigation subsidy: apply by 31 December"
+CONFERENCE = "Agriculture conference held in Delhi"
+
+
 def verdict_for(title: str) -> dict[str, Any]:
     if "rally" in title:
-        return {"relevant": True, "political": True, "reason": "election rally"}
+        return {"relevant": True, "political": True, "reason": "election rally", "priority": 1}
     if "Cricket" in title:
-        return {"relevant": False, "political": False, "reason": "sport"}
-    return {"relevant": True, "political": False, "reason": "orchard pest news"}
+        return {"relevant": False, "political": False, "reason": "sport", "priority": 1}
+    if "conference" in title:
+        return {"relevant": True, "political": False, "reason": "event", "priority": 1}
+    if "subsidy" in title:
+        return {"relevant": True, "political": False, "reason": "subsidy deadline", "priority": 3}
+    return {"relevant": True, "political": False, "reason": "orchard pest news", "priority": 2}
 
 
 class Model:
@@ -343,3 +351,120 @@ def test_unknown_repeated_or_missing_keys_give_no_verdict() -> None:
         "H2": Verdict(relevant=False, political=False, reason=""),
     }
     assert parse_verdicts({"items": None}, ["H1"]) == {}
+
+
+# --- priority (owner 2026-12-14: "small but sweet", only the important news) ------------------
+
+
+async def test_a_low_priority_headline_is_drafted_without_a_writer_call(
+    engine: AsyncEngine,
+) -> None:
+    async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+        source = await news_source(session)
+        item = await headline(session, source, "/e1", CONFERENCE)
+        writer = Writer(sound(f"{HOST}/e1"))
+        run = await write_news_articles(
+            session, adapter(pages("/e1")), writer, settings(), NOW, Model().filter()
+        )
+        assert writer.calls == []
+        assert item.status == "draft"
+        assert await events(session, item, ATTEMPT) == [
+            {"result": "draft", "reason": "prefilter: low priority (1): event"}
+        ]
+        [verdict] = await events(session, item, FILTER)
+        assert (verdict["result"], verdict["relevant"], verdict["priority"]) == ("dropped", True, 1)
+        assert asdict(run.filter) == {"calls": 1, "relevant": 0, "dropped": 1, "errors": 0}
+
+
+async def test_min_priority_three_keeps_only_what_changes_something_for_farmers(
+    engine: AsyncEngine,
+) -> None:
+    async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+        source = await news_source(session)
+        useful = await headline(session, source, "/a1", ORANGE)
+        urgent = await headline(session, source, "/s1", SUBSIDY)
+        writer = Writer(sound(f"{HOST}/s1"))
+        await write_news_articles(
+            session,
+            adapter(pages("/a1", "/s1")),
+            writer,
+            settings(feed_ai_min_priority=3),
+            NOW,
+            Model().filter(),
+        )
+        assert [url for _, url in writer.calls] == [f"{HOST}/s1"]
+        assert useful.status == "draft"
+        assert urgent.status == "published"
+
+
+async def test_the_daily_cap_is_filled_with_the_highest_priority_first(
+    engine: AsyncEngine,
+) -> None:
+    async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+        source = await news_source(session)
+        await headline(session, source, "/a1", ORANGE, age=1)  # newer, priority 2
+        await headline(session, source, "/s1", SUBSIDY, age=5)  # older, priority 3
+        writer = Writer(sound(f"{HOST}/s1"))
+        await write_news_articles(
+            session,
+            adapter(pages("/a1", "/s1")),
+            writer,
+            settings(feed_ai_daily_items=1),
+            NOW,
+            Model().filter(),
+        )
+        assert [url for _, url in writer.calls] == [f"{HOST}/s1"]
+
+
+async def test_a_verdict_from_before_priorities_counts_as_medium(engine: AsyncEngine) -> None:
+    """Headlines judged relevant before this change have no priority: they are written as
+    before (medium), never dropped for it."""
+    async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+        source = await news_source(session)
+        item = await headline(session, source, "/a1", ORANGE)
+        session.add(
+            FeedReviewEvent(
+                id=uuid.uuid4(),
+                item_id=item.id,
+                actor_id=None,
+                kind=FILTER,
+                detail={"call": "old", "result": "relevant", "reason": "pests"},
+            )
+        )
+        await session.flush()
+        writer = Writer(sound(f"{HOST}/a1"))
+        await write_news_articles(
+            session, adapter(pages("/a1")), writer, settings(), NOW, Model().filter()
+        )
+        assert [url for _, url in writer.calls] == [f"{HOST}/a1"]
+
+
+async def test_the_filter_asks_for_a_priority_and_the_writers_relevance_rules(
+    engine: AsyncEngine,
+) -> None:
+    async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+        source = await news_source(session)
+        await headline(session, source, "/a1", ORANGE)
+        model = Model()
+        await write_news_articles(
+            session, adapter(pages("/a1")), Writer(sound(HOST)), settings(), NOW, model.filter()
+        )
+        [body] = model.bodies
+        verdict = body["output_config"]["format"]["schema"]["properties"]["items"]["items"]
+        assert verdict["properties"]["priority"] == {"type": "integer", "enum": [1, 2, 3]}
+        assert "priority" in verdict["required"]
+        assert "deadline" in body["system"]
+        assert "post-harvest" in body["system"]
+
+
+def test_a_missing_or_unknown_priority_is_medium() -> None:
+    answer = {
+        "items": [
+            {"key": "H1", "relevant": True, "political": False, "reason": "a", "priority": 3},
+            {"key": "H2", "relevant": True, "political": False, "reason": "b", "priority": 7},
+            {"key": "H3", "relevant": True, "political": False, "reason": "c"},
+            {"key": "H4", "relevant": True, "political": False, "reason": "d", "priority": True},
+        ]
+    }
+    found = parse_verdicts(answer, ["H1", "H2", "H3", "H4"])
+    assert [found[k].priority for k in ("H1", "H2", "H3", "H4")] == [3, 2, 2, 2]

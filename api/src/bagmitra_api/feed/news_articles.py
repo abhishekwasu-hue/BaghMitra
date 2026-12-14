@@ -77,17 +77,28 @@ PREFILTER = "prefilter: "
 VERDICTS = ("relevant", "dropped")
 
 FILTER_PROMPT = """You screen news headlines for BaagMitra, an app for fruit-orchard and farming
-growers in India, mostly in Maharashtra (orange, sweet lime and other fruit, field crops). The
-document is a JSON list of headlines, each with a "key", its "title", the "source" name and the
-"lang" code. Judge each headline from its words only. For every key answer:
-- "relevant": true if the news is useful to such a grower: crops, horticulture and fruit, pests
-  and diseases, weather and its effect on farming, markets and prices, farm inputs (seeds,
-  fertilisers, pesticides), schemes, subsidies, payments or relief for farmers, agricultural
-  policy, irrigation and water, livestock only when it concerns the farm. Crime,
-  entertainment, sport and stories about a person are not relevant.
+growers in India, mostly in Maharashtra and Vidarbha (orange, sweet lime and other fruit, field
+crops). The document is a JSON list of headlines, each with a "key", its "title", the "source"
+name and the "lang" code. Judge each headline from its words only. For every key answer:
+- "relevant": true only if the news does either of these:
+  (1) it changes something for farmers: a scheme, a subsidy, a payment or relief, a deadline,
+      crop insurance, a pesticide or fertiliser rule, market or procurement decisions;
+  (2) it gives useful farming knowledge for Maharashtra / Vidarbha farmers: horticulture and
+      every fruit crop, vegetables, soil and water, weather and crop advisories, pest and
+      disease management, markets and prices, post-harvest handling and storage.
+  Politics, crime, entertainment, sport and stories about a person are not relevant.
 - "political": true if the news is about party politics, elections or a political
   personality (praise or criticism of a government, minister or person).
+- "priority": how much a Maharashtra grower needs this news:
+  3 = it changes something for farmers now (rule (1) above, or a pest or disease outbreak or a
+      weather warning that affects crops);
+  2 = practical farming knowledge a Maharashtra grower can use (rule (2) above);
+  1 = farm-related but of little use to that grower: events, conferences, awards, visits,
+      statistics with nothing to act on, news about another state only.
 - "reason": a few English words saying why."""
+# Priority (owner 2026-12-14, "small but sweet"): a missing or unknown one counts as medium.
+PRIORITIES = (1, 2, 3)
+MEDIUM = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +114,7 @@ class Verdict:
     relevant: bool
     political: bool
     reason: str
+    priority: int = MEDIUM
 
 
 class HeadlineFilter(Protocol):
@@ -116,9 +128,10 @@ def filter_schema(keys: Sequence[str]) -> dict[str, Any]:
             "key": {"type": "string", "enum": list(keys)},
             "relevant": {"type": "boolean"},
             "political": {"type": "boolean"},
+            "priority": {"type": "integer", "enum": list(PRIORITIES)},
             "reason": {"type": "string"},
         },
-        "required": ["key", "relevant", "political", "reason"],
+        "required": ["key", "relevant", "political", "priority", "reason"],
         "additionalProperties": False,
     }
     return {
@@ -139,10 +152,13 @@ def parse_verdicts(answer: dict[str, Any], keys: Sequence[str]) -> dict[str, Ver
         if not isinstance(key, str) or key not in keys or key in found:
             continue
         reason = entry.get("reason")
+        priority = entry.get("priority")
+        known = type(priority) is int and priority in PRIORITIES
         found[key] = Verdict(
             relevant=entry.get("relevant") is True,
             political=entry.get("political") is True,
             reason=reason.strip()[:200] if isinstance(reason, str) else "",
+            priority=priority if known and isinstance(priority, int) else MEDIUM,
         )
     return found
 
@@ -287,14 +303,27 @@ async def _waiting(
     )
     if exclude:
         query = query.where(FeedItem.id.not_in(list(exclude)))
+    order: list[Any] = []
     if relevant_only or unclassified:
         judged = FeedReviewEvent.detail["result"].as_string()
         verdicts = select(FeedReviewEvent.item_id).where(FeedReviewEvent.kind == FILTER)
         if relevant_only:
             query = query.where(FeedItem.id.in_(verdicts.where(judged == "relevant")))
+            # The highest priority first (a verdict from before priorities counts as medium).
+            priority = (
+                select(func.max(FeedReviewEvent.detail["priority"].as_integer()))
+                .where(
+                    FeedReviewEvent.item_id == FeedItem.id,
+                    FeedReviewEvent.kind == FILTER,
+                    judged == "relevant",
+                )
+                .scalar_subquery()
+            )
+            order.append(func.coalesce(priority, MEDIUM).desc())
         if unclassified:
             query = query.where(FeedItem.id.not_in(verdicts.where(judged.in_(VERDICTS))))
-    rows = await session.scalars(query.order_by(FeedItem.published_at.desc()).limit(limit))
+    order.append(FeedItem.published_at.desc())
+    rows = await session.scalars(query.order_by(*order).limit(limit))
     return list(rows)
 
 
@@ -321,9 +350,13 @@ async def _headlines(session: AsyncSession, items: Sequence[FeedItem]) -> list[H
     ]
 
 
-def _judged(item: FeedItem, verdict: Verdict, call: str, now: datetime) -> list[FeedReviewEvent]:
-    """The verdict event; a dropped item also gets the writer's draft bookkeeping."""
-    keep = verdict.relevant and not verdict.political
+def _judged(
+    item: FeedItem, verdict: Verdict, call: str, now: datetime, min_priority: int
+) -> list[FeedReviewEvent]:
+    """The verdict event; a dropped item also gets the writer's draft bookkeeping. A relevant
+    headline below FEED_AI_MIN_PRIORITY is dropped too (owner 2026-12-14)."""
+    wanted = verdict.relevant and not verdict.political
+    keep = wanted and verdict.priority >= min_priority
     events = [
         _event(
             item,
@@ -333,12 +366,16 @@ def _judged(item: FeedItem, verdict: Verdict, call: str, now: datetime) -> list[
             result="relevant" if keep else "dropped",
             relevant=verdict.relevant,
             political=verdict.political,
+            priority=verdict.priority,
             reason=verdict.reason,
         )
     ]
     if not keep:
+        why = (
+            verdict.reason if not wanted else f"low priority ({verdict.priority}): {verdict.reason}"
+        )
         item.status = "draft"
-        events.append(_event(item, ATTEMPT, now, result="draft", reason=PREFILTER + verdict.reason))
+        events.append(_event(item, ATTEMPT, now, result="draft", reason=PREFILTER + why))
     return events
 
 
@@ -374,7 +411,7 @@ async def _prefilter(
             verdict = verdicts.get(headline.key)
             if verdict is None:
                 continue  # not answered: judged on a later run
-            session.add_all(_judged(item, verdict, call, now))
+            session.add_all(_judged(item, verdict, call, now, settings.feed_ai_min_priority))
             if item.status == "draft":
                 run.dropped += 1
             else:
