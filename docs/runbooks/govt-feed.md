@@ -287,6 +287,8 @@ If the list looks right, write it (adds a `filler_removed` review event per item
 cd /opt/bagmitra/deploy && docker compose exec -T api python -m bagmitra_api.feed.clean_filler --apply
 ```
 
+**Held with `AI answer not usable: …` (Q167):** the model refused, was cut off at the token limit, or answered outside the article shape. The call was billed and asking again would give the same answer, so the item is not sent again; an admin reads the source and writes or drafts it by hand. Network / HTTP failures are still retried next run.
+
 **Why is it held? (read-only diagnosis, OPEN_QUESTIONS Q153):** `cd /opt/bagmitra/deploy && docker compose exec -T api python -m bagmitra_api.feed.diag_held --limit 15` prints, per held news / official item, each date / amount / number "not in the source" with up to two source snippets (same day+month, same digits or a number word); `--pdf-probe [ITEM_ID]` instead re-downloads one PDF (default: the newest `illegible` transcription) and prints pages, text layer, Devanagari / ASCII / private-use share, image-only pages and fonts; `--render-test` (Q155) adds page 1 rendered as image mode renders it (pixel size, PNG bytes). No database write, no model call; news pages are fetched again (robots, spacing, size limit as above).
 
 ## 12. News topic threads (owner Q139)

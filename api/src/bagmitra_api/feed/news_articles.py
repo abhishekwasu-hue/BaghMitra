@@ -33,7 +33,13 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bagmitra_api.core.settings import Settings
-from bagmitra_api.feed.ai import AiUnavailableError, AnthropicFeedAi, FeedArticleWriter
+from bagmitra_api.feed.ai import (
+    UNUSABLE,
+    AiUnavailableError,
+    AnthropicFeedAi,
+    FeedArticleWriter,
+    unusable_text,
+)
 from bagmitra_api.feed.article import ArticleError, ArticleSet, check_articles, parse_articles
 from bagmitra_api.feed.extract import html_text
 from bagmitra_api.feed.gr_portal import FetchFailedError
@@ -343,7 +349,7 @@ async def _store(session: AsyncSession, item: FeedItem, result: ArticleSet) -> N
         row.article = article.as_json()
 
 
-async def _one(  # noqa: PLR0913 - one item of the run, with the run clock
+async def _one(  # noqa: PLR0911, PLR0913 - one item of the run (one outcome per step)
     session: AsyncSession,
     item: FeedItem,
     adapter: NewsFeedAdapter,
@@ -361,6 +367,11 @@ async def _one(  # noqa: PLR0913 - one item of the run, with the run clock
     text = html_text(data)
     try:
         result = await writer.write_article(text, source_url=item.url)
+    except UNUSABLE as exc:
+        # Billed, and the same request would answer the same: held for a person, not re-sent.
+        item.status = "held"
+        item.check_issues = [{"kind": "ai", "text": unusable_text(exc), "where": "article"}]
+        return "held"
     except AiUnavailableError as exc:
         session.add(_event(item, ATTEMPT, now, result="retry", reason=str(exc)[:300]))
         return "retry"

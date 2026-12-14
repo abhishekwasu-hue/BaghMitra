@@ -83,6 +83,15 @@ class AiBadAnswerError(AiUnavailableError):
     """The model answered, but not in the asked shape: not an outage, so not retried."""
 
 
+# The model answered (the request was billed) and asking again would answer the same.
+UNUSABLE = (AiRefusedError, AiCutOffError, AiBadAnswerError)
+
+
+def unusable_text(exc: Exception) -> str:
+    """The held reason shown to the admin for an UNUSABLE answer."""
+    return f"AI answer not usable: {exc}"[:500]
+
+
 @dataclass(frozen=True, slots=True)
 class Classification:
     relevant: bool
@@ -193,6 +202,18 @@ def parse_summary(payload: dict[str, Any]) -> Summary:
     return Summary(title=title.strip(), summary=summary.strip(), fields=fields)
 
 
+def _http_error(response: httpx.Response) -> AiUnavailableError:
+    """A non-200 answer, with the API's own error message when it sent one (e.g. "Your credit
+    balance is too low"), so the retry / held reason tells the admin why."""
+    try:
+        error = response.json().get("error") or {}
+        message = str(error.get("message") or "").strip()
+    except (ValueError, AttributeError):
+        message = ""
+    status = f"HTTP {response.status_code}"
+    return AiUnavailableError(f"{status}: {message[:200]}" if message else status)
+
+
 async def _streamed(
     http: httpx.AsyncClient, url: str, headers: dict[str, str], body: dict[str, Any], wait: float
 ) -> tuple[str, str | None]:
@@ -205,7 +226,8 @@ async def _streamed(
         "POST", url, headers=headers, json={**body, "stream": True}, timeout=wait
     ) as response:
         if response.status_code != httpx.codes.OK:
-            raise AiUnavailableError(f"HTTP {response.status_code}")
+            await response.aread()
+            raise _http_error(response)
         async for line in response.aiter_lines():
             if not line.startswith("data:"):
                 continue
@@ -245,7 +267,7 @@ async def messages_text(  # noqa: PLR0913 - the one Messages API call of the rep
         else:
             response = await http.post(url, headers=headers, json=body, timeout=read_seconds)
             if response.status_code != httpx.codes.OK:
-                raise AiUnavailableError(f"HTTP {response.status_code}")
+                raise _http_error(response)
             payload = response.json()
             stop = payload.get("stop_reason")
             blocks = payload.get("content", [])
@@ -338,8 +360,9 @@ class AnthropicFeedAi:
         )
         try:
             return parse_articles(_json_object(answer))
-        except ArticleError as exc:
-            raise AiUnavailableError(f"article JSON: {exc}") from exc
+        except (ArticleError, AiUnavailableError) as exc:
+            # The model answered, but not as asked: not an outage, so not asked again.
+            raise AiBadAnswerError(f"article JSON: {exc}") from exc
 
     async def write_knowledge(self, text: str, *, topic: str) -> KnowledgeSet:
         """Owner 2026-11-11: one knowledge article set (mr / hi / en) from the cards' checked

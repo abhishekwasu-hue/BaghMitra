@@ -10,11 +10,17 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
+import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from bagmitra_api.core.settings import Settings
-from bagmitra_api.feed.ai import AiUnavailableError
+from bagmitra_api.feed.ai import (
+    AiBadAnswerError,
+    AiCutOffError,
+    AiRefusedError,
+    AiUnavailableError,
+)
 from bagmitra_api.feed.article import ArticleSet, parse_articles
 from bagmitra_api.feed.models import FeedItem, FeedItemI18n, FeedReviewEvent, FeedSource
 from bagmitra_api.feed.news_articles import recheck_held_articles, write_news_articles
@@ -191,6 +197,28 @@ async def test_ai_unavailable_is_retried_next_run(engine: AsyncEngine) -> None:
         writer = Writer(sound(f"{HOST}/a1"))
         await write_news_articles(session, adapter(pages("/a1")), writer, settings(), NOW)
         assert item.status == "published"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [AiRefusedError("declined"), AiCutOffError("cut off"), AiBadAnswerError("bad JSON")],
+)
+async def test_a_billed_unusable_answer_is_held_not_asked_again(
+    engine: AsyncEngine, error: Exception
+) -> None:
+    """Refused, cut off at max_tokens or not in the asked shape: the model answered (billed)
+    and the same request would give the same, so the item is held, not re-sent every run."""
+    async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+        source = await news_source(session)
+        item = await headline(session, source, "/a1")
+        writer = Writer(error)
+        run = await write_news_articles(session, adapter(pages("/a1")), writer, settings(), NOW)
+        assert (run.held, run.retry, item.status) == (1, 0, "held")
+        assert item.check_issues == [
+            {"kind": "ai", "text": f"AI answer not usable: {error}", "where": "article"}
+        ]
+        await write_news_articles(session, adapter(pages("/a1")), writer, settings(), NOW)
+        assert len(writer.calls) == 1
 
 
 async def test_auto_publish_off_leaves_the_article_for_review(engine: AsyncEngine) -> None:

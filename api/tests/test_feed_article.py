@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from bagmitra_api.core.settings import Settings
-from bagmitra_api.feed.ai import AiUnavailableError, AnthropicFeedAi
+from bagmitra_api.feed.ai import AiBadAnswerError, AiCutOffError, AnthropicFeedAi
 from bagmitra_api.feed.article import (
     ARTICLE_PROMPT,
     ArticleError,
@@ -240,7 +240,20 @@ async def test_a_cut_off_answer_is_reported_as_such() -> None:
 
     settings = Settings(environment="test", feed_ai_api_key="sk-test-not-real")
     http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    with pytest.raises(AiUnavailableError, match="max_tokens"):
+    with pytest.raises(AiCutOffError, match="max_tokens"):
+        await AnthropicFeedAi(http, settings).write_article(SOURCE, source_url=URL)
+
+
+async def test_an_answer_not_in_the_article_shape_is_a_bad_answer() -> None:
+    """Billed and not usable: AiBadAnswerError, so the callers hold it instead of re-asking."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        content = [{"type": "text", "text": '{"relevant": true, "lang": {}}'}]
+        return httpx.Response(200, json={"content": content, "stop_reason": "end_turn"})
+
+    settings = Settings(environment="test", feed_ai_api_key="sk-test-not-real")
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    with pytest.raises(AiBadAnswerError, match="article JSON"):
         await AnthropicFeedAi(http, settings).write_article(SOURCE, source_url=URL)
 
 

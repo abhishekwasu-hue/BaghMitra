@@ -19,7 +19,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from bagmitra_api.core.settings import Settings
-from bagmitra_api.feed.ai import AiUnavailableError, Classification, Summary
+from bagmitra_api.feed.ai import (
+    AiBadAnswerError,
+    AiCutOffError,
+    AiRefusedError,
+    AiUnavailableError,
+    Classification,
+    Summary,
+)
 from bagmitra_api.feed.article import ArticleSet, parse_articles
 from bagmitra_api.feed.gr_portal import GrPortalAdapter, parse_list_page, robots_allows
 from bagmitra_api.feed.knowledge import scheme_topics
@@ -89,7 +96,7 @@ class FakeAi:
         relevant: bool = True,
         article: dict[str, Any] | None = None,
         fields: dict[str, dict[str, str | None]] | None = None,
-        fail: bool = False,
+        fail: bool | Exception = False,
     ) -> None:
         self.kind, self.relevant, self.fail = kind, relevant, fail
         self.article = article
@@ -103,6 +110,8 @@ class FakeAi:
     async def classify(self, text: str) -> Classification:
         assert text
         self.calls.append("classify")
+        if isinstance(self.fail, Exception):
+            raise self.fail
         if self.fail:
             raise AiUnavailableError("HTTP 529")
         return Classification(self.relevant, self.kind, ["new_scheme", "deadline"])
@@ -371,6 +380,27 @@ async def test_irrelevant_unreadable_and_unavailable(engine: AsyncEngine) -> Non
             session, adapter(doc_site()), FakeAi(relevant=False), settings(), now
         )
         assert (run.drafted, item.status) == (1, "draft")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [AiRefusedError("declined"), AiCutOffError("cut off"), AiBadAnswerError("bad JSON")],
+)
+async def test_a_billed_unusable_answer_is_held_not_asked_again(
+    engine: AsyncEngine, error: Exception
+) -> None:
+    """The model answered (billed) but the answer cannot be used, and the same request would
+    give the same: the listing is held for a person instead of being sent again every run."""
+    now = datetime(2026, 11, 12, 12, tzinfo=UTC)
+    async with async_sessionmaker(engine)() as session:
+        item = await listed(session, now)
+        ai = FakeAi(fail=error)
+        run = await write_official_items(session, adapter(doc_site()), ai, settings(), now)
+        assert (run.held, item.status) == (1, "held")
+        assert item.check_issues[0]["kind"] == "ai"
+        assert str(error) in item.check_issues[0]["text"]
+        await write_official_items(session, adapter(doc_site()), ai, settings(), now)
+        assert ai.calls == ["classify"]
 
 
 async def test_a_scanned_document_is_held_for_a_person(engine: AsyncEngine) -> None:

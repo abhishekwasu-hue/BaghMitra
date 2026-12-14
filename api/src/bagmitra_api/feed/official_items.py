@@ -43,12 +43,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from bagmitra_api.core.settings import Settings
 from bagmitra_api.feed.ai import (
+    UNUSABLE,
     AiBadAnswerError,
     AiCutOffError,
     AiRefusedError,
     AiUnavailableError,
     Classification,
     Summary,
+    unusable_text,
 )
 from bagmitra_api.feed.article import ArticleSet, check_articles
 from bagmitra_api.feed.extract import assess, extract
@@ -421,7 +423,7 @@ async def process_one(  # noqa: PLR0913 - one listing
     return await _write(session, item, ai, settings, now, text)
 
 
-async def _write(  # noqa: PLR0913 - the article step of one listing
+async def _write(  # noqa: PLR0911, PLR0913 - the article step of one listing
     session: AsyncSession,
     item: FeedItem,
     ai: OfficialAi,
@@ -452,6 +454,9 @@ async def _write(  # noqa: PLR0913 - the article step of one listing
             item.status = "draft"
             return "draft"
         summary = await ai.summarise(text) if item.type == "scheme" else None
+    except UNUSABLE as exc:
+        # Billed, and the same request would answer the same: held for a person, not re-sent.
+        return _hold(item, "ai", unusable_text(exc), "article")
     except AiUnavailableError as exc:
         session.add(_event(item, ATTEMPT, now, result="retry", reason=str(exc)[:300]))
         return "retry"
