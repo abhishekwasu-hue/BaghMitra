@@ -115,6 +115,18 @@ async def test_unusable_answers_raise(response: httpx.Response, message: str) ->
         await _ai(lambda _: response).classify("x")
 
 
+async def test_an_api_error_keeps_the_api_message() -> None:
+    # The held / retry reason must say why (e.g. no credit left), not only the status.
+    body = {
+        "type": "error",
+        "error": {"type": "invalid_request_error", "message": "Your credit balance is too low"},
+    }
+    with pytest.raises(AiUnavailableError, match="HTTP 400: Your credit balance is too low"):
+        await _ai(lambda _: httpx.Response(400, json=body)).classify("x")
+    with pytest.raises(AiUnavailableError, match=r"^HTTP 502$"):
+        await _ai(lambda _: httpx.Response(502, text="<html>bad gateway</html>")).classify("x")
+
+
 async def test_network_error_raises() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("down", request=request)

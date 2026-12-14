@@ -202,6 +202,18 @@ def parse_summary(payload: dict[str, Any]) -> Summary:
     return Summary(title=title.strip(), summary=summary.strip(), fields=fields)
 
 
+def _http_error(response: httpx.Response) -> AiUnavailableError:
+    """A non-200 answer, with the API's own error message when it sent one (e.g. "Your credit
+    balance is too low"), so the retry / held reason tells the admin why."""
+    try:
+        error = response.json().get("error") or {}
+        message = str(error.get("message") or "").strip()
+    except (ValueError, AttributeError):
+        message = ""
+    status = f"HTTP {response.status_code}"
+    return AiUnavailableError(f"{status}: {message[:200]}" if message else status)
+
+
 async def _streamed(
     http: httpx.AsyncClient, url: str, headers: dict[str, str], body: dict[str, Any], wait: float
 ) -> tuple[str, str | None]:
@@ -214,7 +226,8 @@ async def _streamed(
         "POST", url, headers=headers, json={**body, "stream": True}, timeout=wait
     ) as response:
         if response.status_code != httpx.codes.OK:
-            raise AiUnavailableError(f"HTTP {response.status_code}")
+            await response.aread()
+            raise _http_error(response)
         async for line in response.aiter_lines():
             if not line.startswith("data:"):
                 continue
@@ -254,7 +267,7 @@ async def messages_text(  # noqa: PLR0913 - the one Messages API call of the rep
         else:
             response = await http.post(url, headers=headers, json=body, timeout=read_seconds)
             if response.status_code != httpx.codes.OK:
-                raise AiUnavailableError(f"HTTP {response.status_code}")
+                raise _http_error(response)
             payload = response.json()
             stop = payload.get("stop_reason")
             blocks = payload.get("content", [])

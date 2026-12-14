@@ -255,6 +255,15 @@ async def test_outage_refusal_and_bad_answers_are_told_apart(
     assert type(raised.value) is error
 
 
+async def test_a_streamed_api_error_keeps_the_api_message() -> None:
+    body = {"type": "error", "error": {"type": "x", "message": "credit balance is too low"}}
+    ai = AnthropicFeedAi(
+        model_client(httpx.Response(400, json=body), []), settings(feed_ai_api_key="k")
+    )
+    with pytest.raises(AiUnavailableError, match="HTTP 400: credit balance is too low"):
+        await ai.transcribe_pdf(BROKEN_PDF)
+
+
 # --- the official path -------------------------------------------------------------------------
 
 
