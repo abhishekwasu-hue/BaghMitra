@@ -230,6 +230,11 @@ class Settings(BaseSettings):
     # before the article writer; counted apart from FEED_AI_DAILY_ITEMS. Reached = the
     # unclassified headlines wait for the next day (none is written unclassified).
     feed_ai_filter_daily_calls: int = Field(default=50, ge=0)
+    # Owner 2026-12-14 ("small but sweet"): the headline filter rates each relevant headline
+    # 3 (changes something for farmers now), 2 (practical farming knowledge) or 1 (of little
+    # use); below this the headline is drafted without a writer call. The daily cap is filled
+    # with the highest priority first. 3 = only what changes something for farmers.
+    feed_ai_min_priority: int = Field(default=2, ge=1, le=3)
     # Owner Q127: a checked article is published without review; false = human approval.
     feed_auto_publish: bool = True
     # Knowledge articles (owner 2026-11-11, Q141): the daily job's kill switch; the same
