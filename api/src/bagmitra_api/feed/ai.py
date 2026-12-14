@@ -83,6 +83,15 @@ class AiBadAnswerError(AiUnavailableError):
     """The model answered, but not in the asked shape: not an outage, so not retried."""
 
 
+# The model answered (the request was billed) and asking again would answer the same.
+UNUSABLE = (AiRefusedError, AiCutOffError, AiBadAnswerError)
+
+
+def unusable_text(exc: Exception) -> str:
+    """The held reason shown to the admin for an UNUSABLE answer."""
+    return f"AI answer not usable: {exc}"[:500]
+
+
 @dataclass(frozen=True, slots=True)
 class Classification:
     relevant: bool
@@ -338,8 +347,9 @@ class AnthropicFeedAi:
         )
         try:
             return parse_articles(_json_object(answer))
-        except ArticleError as exc:
-            raise AiUnavailableError(f"article JSON: {exc}") from exc
+        except (ArticleError, AiUnavailableError) as exc:
+            # The model answered, but not as asked: not an outage, so not asked again.
+            raise AiBadAnswerError(f"article JSON: {exc}") from exc
 
     async def write_knowledge(self, text: str, *, topic: str) -> KnowledgeSet:
         """Owner 2026-11-11: one knowledge article set (mr / hi / en) from the cards' checked
