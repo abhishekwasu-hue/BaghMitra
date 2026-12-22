@@ -262,8 +262,9 @@ politics, elections, political personalities) and a short reason.
   (`ai_article` event, result `draft`, reason `prefilter: <reason>`). No page fetch, no writer call,
   and it does **not** count against `FEED_AI_DAILY_ITEMS` (that cap counts writer calls only).
 - Relevant: the writer gets it as before, newest first.
-- Each verdict is an `ai_prefilter` review event (`call`, `result` relevant / dropped, `relevant`,
-  `political`, `reason`), so a headline is judged once.
+- Each verdict is an `ai_prefilter` review event (`call`, `rules`, `result` relevant / dropped,
+  `relevant`, `political`, `importance`, `reason`), so a headline is judged once under the current
+  rules.
 - A filter error (HTTP error, timeout, refusal, cut-off answer) is never a verdict: one
   `ai_prefilter` event with result `error` is written, the filter stops for that run and the
   unjudged headlines stay `in_review` for the next run. Only headlines with a `relevant` verdict
@@ -274,7 +275,37 @@ politics, elections, political personalities) and a short reason.
 | `.env` | Default | Meaning |
 |---|---|---|
 | `FEED_AI_FILTER_DAILY_CALLS` | 50 | Filter calls (40 headlines each) per UTC day, counted from the `ai_prefilter` events. Reached: unjudged headlines wait for the next UTC day (none is written unjudged); `0` stops new articles |
-| `FEED_AI_MIN_PRIORITY` | 2 | Owner 2026-12-14 ("small but sweet"). The filter also rates each relevant headline: **3** changes something for farmers now (scheme, subsidy, payment, relief, deadline, insurance, input rule, market or procurement decision, pest / disease outbreak, weather warning); **2** practical farming knowledge for Maharashtra growers; **1** of little use (events, conferences, awards, visits, statistics with nothing to act on, another state only). Below this value the headline is drafted (`ai_article` draft, reason `prefilter: low priority (n): …`) without a writer call. The writer takes the highest priority first, then the newest; a verdict from before priorities counts as 2. `3` = only what changes something for farmers |
+| `FEED_AI_MAX_AGE_DAYS` | 3 | Owner 2026-12-22. Headlines published earlier are neither judged nor written (no model call for old news); they stay `in_review` |
+| `FEED_AI_WRITE_HOURS_UTC` | empty | Owner 2026-12-22. The UTC hours of the news runs that send articles, e.g. `13` = only the 13:23 UTC run (18:53 IST), so the day's most important headlines are chosen together and the batch answers are published by the next run. Every run still judges headlines and collects batches. Empty = every run |
+| `FEED_AI_NEWS_MONTHLY_BUDGET_USD` | 10 | Owner 2026-12-22 ("महिन्याचे जास्तीत जास्त $10"). See **Monthly budget** below. `0` = no limit |
+| `FEED_AI_ARTICLE_RESERVE_USD` | 0.15 | The expected cost of one article before the month has its first article answer |
+
+**Only big government decisions** (owner 2026-12-22, replaces the 2026-12-14 priority 3 / 2 / 1
+and `FEED_AI_MIN_PRIORITY`). A headline is kept only if it reports a policy or decision of the
+Maharashtra government or the Government of India that can benefit common farmers (schemes,
+subsidies, loan waivers, relief packages, MSP, procurement, crop insurance rules, input policy,
+market reforms, irrigation / power policy); a state decision for one region (Vidarbha, Marathwada)
+counts. Dropped: district / taluka / village news, a collector's or local office's order, events,
+visits, awards, market price reports, weather and crop advisories, pest advice, farming knowledge,
+companies, other states' own decisions, politics. The filter also gives each kept headline an
+`importance` 1-10; the writer takes the most important first, then the newest. Every verdict
+carries `rules: government-decisions`; a headline judged under the earlier rules has no verdict
+under these and is judged again. With `FEED_AI_DAILY_ITEMS=4` that is at most 4 articles a day.
+
+**Monthly budget** (owner 2026-12-22, `feed/spend.py`, table `feed_ai_spend`). Every answer of the
+news job's AI client (headline filter, same-story check, articles direct or in a batch, topic
+threads) is saved with the tokens the API billed (`usage`) and its cost at list price (`ai.PRICES`,
+batch half price; a model not in the table is priced at $10 / $50 per million, never below its
+real price). Before articles are sent, the UTC month's spend plus the expected cost of the
+articles still in an open batch is compared with the budget, and only as many articles as fit are
+sent (expected cost of one article = the dearest article answer of the month, else
+`FEED_AI_ARTICLE_RESERVE_USD`). At the budget: `skipped_reason: "monthly AI budget reached"`, no
+headline is judged and no topic thread made that month; batch answers already paid for are still
+collected and published. Last log line of each run: `{"ai_spend_month_usd": x, "budget_usd": 10}`.
+The knowledge, official-portal, photo and bill AI are not in this budget; set an account-wide
+monthly spend limit in the Anthropic Console as the backstop for all of them.
+
+Month to date on the VPS: `grep '^{"ai_spend_month_usd"' /var/log/bagmitra-feed-news.log | tail -n 1`.
 
 **Same story, second link** (owner 2026-12-14, `feed/dedup.py`). Before the writer, each headline
 about to be written is compared with the recent reports: news threads of the last 7 days, news

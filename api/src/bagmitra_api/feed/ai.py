@@ -52,6 +52,21 @@ ANTHROPIC_VERSION = "2026-10-21"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 # Room for a short JSON answer plus the model's (low-effort) thinking.
 SMALL_JSON_MAX_TOKENS = 2000
+# Owner 2026-12-22 (monthly AI budget): list prices in $ per million tokens (input, output),
+# Anthropic first-party API, 2026-11. Haiku 5.5 is the price up to 100K prompt tokens (the feed's
+# small prompts). A model not listed (e.g. a refusal fallback) is priced at UNLISTED: never less
+# than the real price. Message Batches cost BATCH_FACTOR of it.
+PRICES: dict[str, tuple[float, float]] = {
+    "claude-sonnet-5-5": (2.0, 10.0),
+    "claude-sonnet-5": (2.0, 10.0),
+    "claude-haiku-5-5": (0.10, 0.50),
+    "claude-opus-5-5": (4.0, 20.0),
+    "claude-opus-5": (5.0, 25.0),
+    "claude-opus-4-8": (5.0, 25.0),
+}
+UNLISTED = (10.0, 50.0)
+BATCH_FACTOR = 0.5
+CACHE_WRITE, CACHE_READ = 1.25, 0.1
 CARD_FIELDS = (
     "scheme_name",
     "who_benefits",
@@ -213,6 +228,50 @@ def parse_summary(payload: dict[str, Any]) -> Summary:
     return Summary(title=title.strip(), summary=summary.strip(), fields=fields)
 
 
+@dataclass(frozen=True, slots=True)
+class Usage:
+    """The tokens one answer was billed for (the API's `usage`), and what the call was for."""
+
+    purpose: str
+    model: str
+    input_tokens: int
+    output_tokens: int
+    cache_write_tokens: int = 0
+    cache_read_tokens: int = 0
+    batch: bool = False
+
+    @property
+    def usd(self) -> float:
+        price_in, price_out = PRICES.get(self.model, UNLISTED)
+        tokens_in = (
+            self.input_tokens
+            + self.cache_write_tokens * CACHE_WRITE
+            + self.cache_read_tokens * CACHE_READ
+        )
+        usd = (tokens_in * price_in + self.output_tokens * price_out) / 1_000_000
+        return usd * BATCH_FACTOR if self.batch else usd
+
+
+def _tokens(usage: dict[str, Any], key: str) -> int:
+    value = usage.get(key)
+    return value if type(value) is int and value > 0 else 0
+
+
+def usage_from(usage: object, *, model: str, purpose: str, batch: bool = False) -> Usage | None:
+    """A Usage from an answer's `usage` object; None without one (nothing to count)."""
+    if not isinstance(usage, dict):
+        return None
+    return Usage(
+        purpose=purpose,
+        model=model,
+        input_tokens=_tokens(usage, "input_tokens"),
+        output_tokens=_tokens(usage, "output_tokens"),
+        cache_write_tokens=_tokens(usage, "cache_creation_input_tokens"),
+        cache_read_tokens=_tokens(usage, "cache_read_input_tokens"),
+        batch=batch,
+    )
+
+
 def _http_error(response: httpx.Response) -> AiUnavailableError:
     """A non-200 answer, with the API's own error message when it sent one (e.g. "Your credit
     balance is too low"), so the retry / held reason tells the admin why."""
@@ -227,12 +286,13 @@ def _http_error(response: httpx.Response) -> AiUnavailableError:
 
 async def _streamed(
     http: httpx.AsyncClient, url: str, headers: dict[str, str], body: dict[str, Any], wait: float
-) -> tuple[str, str | None]:
-    """The text deltas and the stop reason of a streamed answer (server-sent events). With
-    the refusal fallback, a fallback model continues on the same stream after any partial
-    text, so the deltas joined are the whole answer."""
+) -> tuple[str, str | None, dict[str, Any]]:
+    """The text deltas, the stop reason and the usage (with "model") of a streamed answer
+    (server-sent events). With the refusal fallback, a fallback model continues on the same
+    stream after any partial text, so the deltas joined are the whole answer."""
     texts: list[str] = []
     stop: str | None = None
+    usage: dict[str, Any] = {}
     async with http.stream(
         "POST", url, headers=headers, json={**body, "stream": True}, timeout=wait
     ) as response:
@@ -248,9 +308,14 @@ async def _streamed(
                 raise AiUnavailableError(f"stream error: {event.get('error', {}).get('type')}")
             if kind == "content_block_delta" and event["delta"].get("type") == "text_delta":
                 texts.append(event["delta"].get("text", ""))
+            elif kind == "message_start":
+                message = event.get("message") or {}
+                usage.update(message.get("usage") or {})
+                usage["model"] = message.get("model")
             elif kind == "message_delta":
                 stop = event.get("delta", {}).get("stop_reason") or stop
-    return "".join(texts), stop
+                usage.update(event.get("usage") or {})  # the totals so far
+    return "".join(texts), stop, usage
 
 
 async def messages_text(  # noqa: PLR0913 - the one Messages API call of the repo
@@ -262,24 +327,28 @@ async def messages_text(  # noqa: PLR0913 - the one Messages API call of the rep
     fallback: bool,
     read_seconds: float,
     stream: bool = False,
+    spent: list[Usage] | None = None,
+    purpose: str = "",
 ) -> str:
     """POST /v1/messages and the answer's text; AiUnavailableError for a transport error or a
     non-200 status, AiRefusedError for a refusal, AiCutOffError for an answer cut off at
     max_tokens (both subclasses). With `fallback`, the server-side refusal fallback beta
     routes a declined request to the default fallback. `stream` reads the answer as
-    server-sent events (a long answer: no idle HTTP wait of many minutes)."""
+    server-sent events (a long answer: no idle HTTP wait of many minutes). `spent` gets the
+    answer's billed tokens (a refused or cut-off answer is billed too)."""
     if fallback:
         headers = {**headers, "anthropic-beta": FALLBACK_BETA}
         body = {**body, "fallbacks": "default"}
     url = f"{base_url.rstrip('/')}/v1/messages"
     try:
         if stream:
-            text, stop = await _streamed(http, url, headers, body, read_seconds)
+            text, stop, usage = await _streamed(http, url, headers, body, read_seconds)
         else:
             response = await http.post(url, headers=headers, json=body, timeout=read_seconds)
             if response.status_code != httpx.codes.OK:
                 raise _http_error(response)
             payload = response.json()
+            usage = {**(payload.get("usage") or {}), "model": payload.get("model")}
             stop = payload.get("stop_reason")
             blocks = payload.get("content", [])
             text = "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
@@ -287,6 +356,13 @@ async def messages_text(  # noqa: PLR0913 - the one Messages API call of the rep
         raise AiUnavailableError(f"{type(exc).__name__}: {exc}") from exc
     except (ValueError, KeyError, AttributeError) as exc:
         raise AiUnavailableError(f"unreadable answer: {type(exc).__name__}") from exc
+    if spent is not None:
+        model = usage.get("model")
+        billed = usage_from(
+            usage, model=model if isinstance(model, str) else str(body["model"]), purpose=purpose
+        )
+        if billed is not None:
+            spent.append(billed)
     if stop == "refusal":
         raise AiRefusedError("model declined the request")
     if stop == "max_tokens":
@@ -334,6 +410,8 @@ class AnthropicFeedAi:
     def __init__(self, http: httpx.AsyncClient, settings: Settings) -> None:
         self._http = http
         self._settings = settings
+        # Owner 2026-12-22: every answer's billed tokens; a job saves them (feed/spend.py).
+        self.spent: list[Usage] = []
 
     def _headers(self) -> dict[str, str]:
         return {
@@ -378,7 +456,12 @@ class AnthropicFeedAi:
         return body
 
     async def _send(
-        self, body: dict[str, Any], *, fallback: bool, wait_seconds: float | None = None
+        self,
+        body: dict[str, Any],
+        *,
+        fallback: bool,
+        purpose: str,
+        wait_seconds: float | None = None,
     ) -> str:
         s = self._settings
         return await messages_text(
@@ -388,6 +471,8 @@ class AnthropicFeedAi:
             body=body,
             fallback=fallback,
             read_seconds=wait_seconds or s.feed_ai_timeout_seconds,
+            spent=self.spent,
+            purpose=purpose,
         )
 
     async def _ask(  # noqa: PLR0913 - one request shape for every prompt
@@ -403,6 +488,7 @@ class AnthropicFeedAi:
         wait_seconds: float | None = None,
         question: str | None = None,
         effort: str | None = None,
+        purpose: str,
     ) -> str:
         body = self._body(
             model,
@@ -414,11 +500,15 @@ class AnthropicFeedAi:
             question=question,
             effort=effort,
         )
-        return await self._send(body, fallback=fallback, wait_seconds=wait_seconds)
+        return await self._send(body, fallback=fallback, purpose=purpose, wait_seconds=wait_seconds)
 
     async def classify(self, text: str) -> Classification:
         answer = await self._ask(
-            self._settings.feed_classify_model, CLASSIFY_PROMPT, text, fallback=False
+            self._settings.feed_classify_model,
+            CLASSIFY_PROMPT,
+            text,
+            fallback=False,
+            purpose="classify",
         )
         return parse_classification(_json_object(answer))
 
@@ -440,6 +530,7 @@ class AnthropicFeedAi:
         answer = await self._send(
             self.article_request(text, source_url=source_url),
             fallback=True,
+            purpose="article",
             wait_seconds=self._settings.feed_article_timeout_seconds,
         )
         return article_from_text(answer)
@@ -491,6 +582,15 @@ class AnthropicFeedAi:
             if not isinstance(result, dict):
                 continue
             message, error = result.get("message"), result.get("error")
+            if isinstance(message, dict):
+                billed = usage_from(
+                    message.get("usage"),
+                    model=str(message.get("model") or ""),
+                    purpose="article",
+                    batch=True,
+                )
+                if billed is not None:
+                    self.spent.append(billed)
             found[str(row.get("custom_id"))] = BatchResult(
                 kind=str(result.get("type") or "unknown"),
                 message=message if isinstance(message, dict) else None,
@@ -511,6 +611,7 @@ class AnthropicFeedAi:
             schema=KNOWLEDGE_SCHEMA,
             wait_seconds=s.feed_article_timeout_seconds,
             question=f"<topic>{topic}</topic>",
+            purpose="knowledge",
         )
         try:
             return parse_knowledge(_json_object(answer))
@@ -531,6 +632,7 @@ class AnthropicFeedAi:
             schema=schema,
             wait_seconds=s.feed_article_timeout_seconds,
             question=question,
+            purpose="check",
         )
         return _json_object(answer)
 
@@ -552,6 +654,7 @@ class AnthropicFeedAi:
             max_tokens=max_tokens,
             schema=schema,
             effort="low",
+            purpose="small",
         )
         return _json_object(answer)
 
@@ -591,6 +694,8 @@ class AnthropicFeedAi:
                 fallback=True,
                 read_seconds=s.feed_pdf_transcribe_timeout_seconds,
                 stream=True,
+                spent=self.spent,
+                purpose="pdf",
             )
             try:
                 parts.append(parse_transcription(_json_object(answer), model=model))
@@ -601,7 +706,11 @@ class AnthropicFeedAi:
 
     async def summarise(self, text: str) -> Summary:
         answer = await self._ask(
-            self._settings.feed_summarise_model, SUMMARISE_PROMPT, text, fallback=True
+            self._settings.feed_summarise_model,
+            SUMMARISE_PROMPT,
+            text,
+            fallback=True,
+            purpose="summarise",
         )
         return parse_summary(_json_object(answer))
 

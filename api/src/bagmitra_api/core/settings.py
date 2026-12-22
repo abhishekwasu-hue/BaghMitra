@@ -230,11 +230,22 @@ class Settings(BaseSettings):
     # before the article writer; counted apart from FEED_AI_DAILY_ITEMS. Reached = the
     # unclassified headlines wait for the next day (none is written unclassified).
     feed_ai_filter_daily_calls: int = Field(default=50, ge=0)
-    # Owner 2026-12-14 ("small but sweet"): the headline filter rates each relevant headline
-    # 3 (changes something for farmers now), 2 (practical farming knowledge) or 1 (of little
-    # use); below this the headline is drafted without a writer call. The daily cap is filled
-    # with the highest priority first. 3 = only what changes something for farmers.
-    feed_ai_min_priority: int = Field(default=2, ge=1, le=3)
+    # Owner 2026-12-22: only big government decisions are written (the headline filter's
+    # rules), the most important first; headlines older than this many days are neither
+    # judged nor written.
+    feed_ai_max_age_days: int = Field(default=3, ge=1)
+    # Owner 2026-12-22: the UTC hours of the news runs that send articles (comma list, e.g.
+    # "13" = once a day with the 13:23 UTC run); empty = every run. Batches are collected and
+    # headlines judged in every run.
+    feed_ai_write_hours_utc: str = Field(
+        default="", pattern=r"^ *((1?[0-9]|2[0-3]) *(, *(1?[0-9]|2[0-3]) *)*)?$"
+    )
+    # Owner 2026-12-22: the news job's AI spend per UTC calendar month at list price (every
+    # answer's billed tokens, feed/spend.py); at the limit no more articles, headline checks or
+    # topic threads that month. 0 = no limit. Before the month's first article answer, one
+    # article is expected to cost FEED_AI_ARTICLE_RESERVE_USD.
+    feed_ai_news_monthly_budget_usd: float = Field(default=10.0, ge=0)
+    feed_ai_article_reserve_usd: float = Field(default=0.15, gt=0)
     # Owner Q127: a checked article is published without review; false = human approval.
     feed_auto_publish: bool = True
     # Knowledge articles (owner 2026-11-11, Q141): the daily job's kill switch; the same

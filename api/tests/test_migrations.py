@@ -150,6 +150,25 @@ def test_feed_source_backfill_migration_up_and_down(tmp_path: Path) -> None:
     engine.dispose()
 
 
+def test_feed_ai_spend_migration_up_and_down(tmp_path: Path) -> None:
+    """0055 (owner 2026-12-22): the news AI spend ledger comes and goes."""
+    url = f"sqlite+aiosqlite:///{tmp_path / 's.db'}"
+    cfg = _config(url)
+    engine = create_engine(_sync_url(url))
+
+    def tables() -> set[str]:
+        with engine.connect() as conn:
+            return set(inspect(conn).get_table_names())
+
+    command.upgrade(cfg, "0055")
+    assert "feed_ai_spend" in tables()
+    command.downgrade(cfg, "0054")
+    assert "feed_ai_spend" not in tables()
+    command.upgrade(cfg, "0055")
+    assert "feed_ai_spend" in tables()
+    engine.dispose()
+
+
 def test_every_model_declares_its_rls_kind() -> None:
     """Each table is owner-scoped (owner_column), read-only reference data, private, or has
     its own policies (custom_rls: market linkage, migrations 0029-0030)."""
