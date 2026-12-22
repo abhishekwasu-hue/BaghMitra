@@ -50,6 +50,7 @@ from bagmitra_api.feed.ai import (
     BatchArticleWriter,
     BatchResult,
     FeedArticleWriter,
+    Usage,
     article_from_message,
     unusable_text,
 )
@@ -59,6 +60,7 @@ from bagmitra_api.feed.extract import html_text
 from bagmitra_api.feed.gr_portal import FetchFailedError
 from bagmitra_api.feed.models import FeedItem, FeedItemI18n, FeedReviewEvent, FeedSource
 from bagmitra_api.feed.news import NewsFeedAdapter
+from bagmitra_api.feed.spend import articles_allowed, month_spend, over_budget, save_spend
 from bagmitra_api.feed.threads import topic_text
 
 ATTEMPT = "ai_article"
@@ -78,29 +80,32 @@ FILTER_MAX_TOKENS = 8000
 PREFILTER = "prefilter: "
 VERDICTS = ("relevant", "dropped")
 
-FILTER_PROMPT = """You screen news headlines for BaagMitra, an app for fruit-orchard and farming
-growers in India, mostly in Maharashtra and Vidarbha (orange, sweet lime and other fruit, field
-crops). The document is a JSON list of headlines, each with a "key", its "title", the "source"
-name and the "lang" code. Judge each headline from its words only. For every key answer:
-- "relevant": true only if the news does either of these:
-  (1) it changes something for farmers: a scheme, a subsidy, a payment or relief, a deadline,
-      crop insurance, a pesticide or fertiliser rule, market or procurement decisions;
-  (2) it gives useful farming knowledge for Maharashtra / Vidarbha farmers: horticulture and
-      every fruit crop, vegetables, soil and water, weather and crop advisories, pest and
-      disease management, markets and prices, post-harvest handling and storage.
-  Politics, crime, entertainment, sport and stories about a person are not relevant.
+FILTER_PROMPT = """You screen news headlines for BaagMitra, an app for farmers in Maharashtra
+(orange, sweet lime and other fruit growers, field-crop farmers). Only the few big government
+news that a common farmer must know are kept. The document is a JSON list of headlines, each
+with a "key", its "title", the "source" name and the "lang" code. Judge each headline from its
+words only. For every key answer:
+- "relevant": true ONLY if the headline reports a policy or a decision of the Maharashtra state
+  government or the Government of India (the cabinet, a ministry, a department or a state-wide
+  or nation-wide authority) that can benefit common farmers: a new or changed scheme, a
+  subsidy, a loan waiver, a relief or compensation package, minimum support prices, government
+  procurement, crop insurance rules, fertiliser, seed or pesticide policy, market or trade
+  reforms, irrigation or electricity policy for farmers. A state decision for one region of
+  Maharashtra (for example relief for Vidarbha or Marathwada farmers) counts.
+  NOT relevant: local news of one district, taluka or village (an incident, an order of a
+  collector or a local office, a camp, a meeting); events, visits, conferences and awards;
+  market price reports; weather and crop advisories; pest and disease advice; farming
+  knowledge and success stories; companies; another state's own decisions; politics, crime,
+  entertainment, sport and stories about a person.
 - "political": true if the news is about party politics, elections or a political
   personality (praise or criticism of a government, minister or person).
-- "priority": how much a Maharashtra grower needs this news:
-  3 = it changes something for farmers now (rule (1) above, or a pest or disease outbreak or a
-      weather warning that affects crops);
-  2 = practical farming knowledge a Maharashtra grower can use (rule (2) above);
-  1 = farm-related but of little use to that grower: events, conferences, awards, visits,
-      statistics with nothing to act on, news about another state only.
+- "importance": 1-10, how much the decision matters to common farmers in Maharashtra
+  (10 = most farmers gain money or a right directly; 1 = minor). Answer 1 when not relevant.
 - "reason": a few English words saying why."""
-# Priority (owner 2026-12-14, "small but sweet"): a missing or unknown one counts as medium.
-PRIORITIES = (1, 2, 3)
-MEDIUM = 2
+# Owner 2026-12-22: the rules above replace the earlier relevance / priority rules. A verdict
+# carries RULES; one from the earlier rules is no verdict now (the headline is judged again).
+RULES = "government-decisions"
+IMPORTANCE = range(1, 11)
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,7 +121,7 @@ class Verdict:
     relevant: bool
     political: bool
     reason: str
-    priority: int = MEDIUM
+    importance: int = 1
 
 
 class HeadlineFilter(Protocol):
@@ -130,10 +135,10 @@ def filter_schema(keys: Sequence[str]) -> dict[str, Any]:
             "key": {"type": "string", "enum": list(keys)},
             "relevant": {"type": "boolean"},
             "political": {"type": "boolean"},
-            "priority": {"type": "integer", "enum": list(PRIORITIES)},
+            "importance": {"type": "integer", "enum": list(IMPORTANCE)},
             "reason": {"type": "string"},
         },
-        "required": ["key", "relevant", "political", "priority", "reason"],
+        "required": ["key", "relevant", "political", "importance", "reason"],
         "additionalProperties": False,
     }
     return {
@@ -154,13 +159,13 @@ def parse_verdicts(answer: dict[str, Any], keys: Sequence[str]) -> dict[str, Ver
         if not isinstance(key, str) or key not in keys or key in found:
             continue
         reason = entry.get("reason")
-        priority = entry.get("priority")
-        known = type(priority) is int and priority in PRIORITIES
+        importance = entry.get("importance")
+        known = type(importance) is int and importance in IMPORTANCE
         found[key] = Verdict(
             relevant=entry.get("relevant") is True,
             political=entry.get("political") is True,
             reason=reason.strip()[:200] if isinstance(reason, str) else "",
-            priority=priority if known and isinstance(priority, int) else MEDIUM,
+            importance=importance if known and isinstance(importance, int) else 1,
         )
     return found
 
@@ -273,6 +278,19 @@ async def _open_batches(session: AsyncSession, now: datetime) -> dict[str, list[
     return found
 
 
+def _oldest(settings: Settings, now: datetime) -> datetime:
+    """Owner 2026-12-22: headlines older than FEED_AI_MAX_AGE_DAYS are neither judged nor
+    written (no model call for old news)."""
+    return now - timedelta(days=settings.feed_ai_max_age_days)
+
+
+def _writing_run(settings: Settings, now: datetime) -> bool:
+    """Owner 2026-12-22: articles are sent only in the runs of FEED_AI_WRITE_HOURS_UTC (e.g.
+    "13": once a day, the day's most important headlines together); empty = every run."""
+    hours = {int(h) for h in settings.feed_ai_write_hours_utc.replace(" ", "").split(",") if h}
+    return not hours or now.hour in hours
+
+
 async def _filter_calls_today(session: AsyncSession, now: datetime) -> int:
     """Filter calls today: every FILTER event (verdict or error) names its call."""
     count = await session.scalar(
@@ -283,16 +301,18 @@ async def _filter_calls_today(session: AsyncSession, now: datetime) -> int:
     return int(count or 0)
 
 
-async def _waiting(
+async def _waiting(  # noqa: PLR0913 - one query, keyword options
     session: AsyncSession,
     limit: int,
     *,
     relevant_only: bool = False,
     unclassified: bool = False,
     exclude: Collection[uuid.UUID] = (),
+    since: datetime | None = None,
 ) -> list[FeedItem]:
-    """Waiting news items, newest first; `relevant_only`: only those the filter kept;
-    `unclassified`: only those it has not judged yet; `exclude`: items in an open batch."""
+    """Waiting news items, newest first; `relevant_only`: only those the filter kept under
+    RULES (the most important first); `unclassified`: only those it has not judged under RULES;
+    `exclude`: items in an open batch; `since`: published at or after (FEED_AI_MAX_AGE_DAYS)."""
     finished = select(FeedReviewEvent.item_id).where(
         FeedReviewEvent.kind == ATTEMPT,
         FeedReviewEvent.detail["result"].as_string().in_(FINAL),
@@ -309,23 +329,28 @@ async def _waiting(
     )
     if exclude:
         query = query.where(FeedItem.id.not_in(list(exclude)))
+    if since is not None:
+        query = query.where(FeedItem.published_at >= since)
     order: list[Any] = []
     if relevant_only or unclassified:
         judged = FeedReviewEvent.detail["result"].as_string()
-        verdicts = select(FeedReviewEvent.item_id).where(FeedReviewEvent.kind == FILTER)
+        verdicts = select(FeedReviewEvent.item_id).where(
+            FeedReviewEvent.kind == FILTER, FeedReviewEvent.detail["rules"].as_string() == RULES
+        )
         if relevant_only:
             query = query.where(FeedItem.id.in_(verdicts.where(judged == "relevant")))
-            # The highest priority first (a verdict from before priorities counts as medium).
-            priority = (
-                select(func.max(FeedReviewEvent.detail["priority"].as_integer()))
+            # The most important first, then the newest.
+            importance = (
+                select(func.max(FeedReviewEvent.detail["importance"].as_integer()))
                 .where(
                     FeedReviewEvent.item_id == FeedItem.id,
                     FeedReviewEvent.kind == FILTER,
+                    FeedReviewEvent.detail["rules"].as_string() == RULES,
                     judged == "relevant",
                 )
                 .scalar_subquery()
             )
-            order.append(func.coalesce(priority, MEDIUM).desc())
+            order.append(func.coalesce(importance, 1).desc())
         if unclassified:
             query = query.where(FeedItem.id.not_in(verdicts.where(judged.in_(VERDICTS))))
     order.append(FeedItem.published_at.desc())
@@ -356,32 +381,26 @@ async def _headlines(session: AsyncSession, items: Sequence[FeedItem]) -> list[H
     ]
 
 
-def _judged(
-    item: FeedItem, verdict: Verdict, call: str, now: datetime, min_priority: int
-) -> list[FeedReviewEvent]:
-    """The verdict event; a dropped item also gets the writer's draft bookkeeping. A relevant
-    headline below FEED_AI_MIN_PRIORITY is dropped too (owner 2026-12-14)."""
-    wanted = verdict.relevant and not verdict.political
-    keep = wanted and verdict.priority >= min_priority
+def _judged(item: FeedItem, verdict: Verdict, call: str, now: datetime) -> list[FeedReviewEvent]:
+    """The verdict event; a dropped item also gets the writer's draft bookkeeping."""
+    keep = verdict.relevant and not verdict.political
     events = [
         _event(
             item,
             FILTER,
             now,
             call=call,
+            rules=RULES,
             result="relevant" if keep else "dropped",
             relevant=verdict.relevant,
             political=verdict.political,
-            priority=verdict.priority,
+            importance=verdict.importance,
             reason=verdict.reason,
         )
     ]
     if not keep:
-        why = (
-            verdict.reason if not wanted else f"low priority ({verdict.priority}): {verdict.reason}"
-        )
         item.status = "draft"
-        events.append(_event(item, ATTEMPT, now, result="draft", reason=PREFILTER + why))
+        events.append(_event(item, ATTEMPT, now, result="draft", reason=PREFILTER + verdict.reason))
     return events
 
 
@@ -395,7 +414,9 @@ async def _prefilter(
     room = settings.feed_ai_filter_daily_calls - await _filter_calls_today(session, now)
     if room <= 0:
         return
-    pending = await _waiting(session, room * FILTER_BATCH, unclassified=True)
+    pending = await _waiting(
+        session, room * FILTER_BATCH, unclassified=True, since=_oldest(settings, now)
+    )
     for start in range(0, len(pending), FILTER_BATCH):
         batch = pending[start : start + FILTER_BATCH]
         call = uuid.uuid4().hex
@@ -417,7 +438,7 @@ async def _prefilter(
             verdict = verdicts.get(headline.key)
             if verdict is None:
                 continue  # not answered: judged on a later run
-            session.add_all(_judged(item, verdict, call, now, settings.feed_ai_min_priority))
+            session.add_all(_judged(item, verdict, call, now))
             if item.status == "draft":
                 run.dropped += 1
             else:
@@ -666,29 +687,49 @@ async def write_news_articles(  # noqa: PLR0913 - the run with its clock and opt
     now: datetime,
     prefilter: HeadlineFilter | None = None,
     dedup: DuplicateCheck | None = None,
+    spent: list[Usage] | None = None,
 ) -> ArticleRun:
     """With `prefilter` (Q150) the headlines are judged first and only kept ones are written;
     with `dedup` a repeat of a recent report is not written again. A writer that can batch
-    collects ended batches first and, with FEED_AI_BATCH, submits."""
+    collects ended batches first and, with FEED_AI_BATCH, submits. `spent` (the client's
+    billed answers) is saved and kept within FEED_AI_NEWS_MONTHLY_BUDGET_USD (feed/spend.py)."""
     run = ArticleRun()
     if writer is None:
         run.skipped_reason = "FEED_AI_API_KEY is not set"
         return run
-    if prefilter is not None:
+    await save_spend(session, spent, now)
+    budget_left = not over_budget(settings, await month_spend(session, now))
+    if prefilter is not None and budget_left:
         await _prefilter(session, prefilter, settings, now, run.filter)
     open_items: set[uuid.UUID] = set()
     if isinstance(writer, BatchArticleWriter):
+        # Answers already paid for are collected even when the budget is used up.
         open_items = await _collect(session, adapter, writer, settings, now, run)
+    await save_spend(session, spent, now)
+    if not _writing_run(settings, now):
+        run.skipped_reason = "not a writing hour (FEED_AI_WRITE_HOURS_UTC)"
+        return run
     room = settings.feed_ai_daily_items - await _calls_today(session, now)
     if room <= 0:
         run.skipped_reason = "daily AI limit reached"
         return run
-    waiting = await _waiting(session, room, relevant_only=prefilter is not None, exclude=open_items)
+    allowed = await articles_allowed(session, settings, now, run.pending)
+    if allowed is not None and allowed <= 0:
+        run.skipped_reason = "monthly AI budget reached"
+        return run
+    room = room if allowed is None else min(room, allowed)
+    waiting = await _waiting(
+        session,
+        room,
+        relevant_only=prefilter is not None,
+        exclude=open_items,
+        since=_oldest(settings, now),
+    )
     if dedup is not None:
         waiting = await _drop_duplicates(session, waiting, dedup, now, open_items, run)
     if settings.feed_ai_batch and isinstance(writer, BatchArticleWriter):
         await _submit(session, waiting, adapter, writer, now, run)
-        await session.flush()
+        await save_spend(session, spent, now)
         return run
     for item in waiting:
         outcome = await _one(session, item, adapter, writer, settings, now)
@@ -696,6 +737,7 @@ async def write_news_articles(  # noqa: PLR0913 - the run with its clock and opt
             session.add(_event(item, ATTEMPT, now, result=outcome))
         _count(run, outcome)
         await session.flush()
+    await save_spend(session, spent, now)
     return run
 
 

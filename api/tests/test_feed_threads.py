@@ -266,13 +266,18 @@ async def test_news_run_threads_old_items_capped_per_run(
         ]
         await session.commit()
         model = Model()
-        first = await news_job.thread_step(session, model.threader())
+        cfg, now = Settings(environment="test"), T0 + timedelta(days=200)
+
+        async def step() -> ThreadRun:
+            return await news_job.thread_step(session, model.threader(), cfg, now)
+
+        first = await step()
         assert first.new == 2
         assert [i.thread_id is not None for i in items] == [True, True, False]
-        second = await news_job.thread_step(session, model.threader())
+        second = await step()
         assert second.new == 1
         assert all(i.thread_id is not None for i in items)
-        third = await news_job.thread_step(session, model.threader())
+        third = await step()
         assert third == ThreadRun()
         assert model.bodies == []  # 40 days apart: no candidates, no calls
     assert THREADS_PER_RUN == 50  # the real cap

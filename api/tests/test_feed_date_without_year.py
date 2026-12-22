@@ -138,7 +138,9 @@ async def test_news_write_and_recheck_use_the_items_year(engine: AsyncEngine) ->
                 "/a2": httpx.Response(200, text=f"<p>{SOURCE} बैठक १२ नोव्हेंबरला झाली.</p>"),
             }
         )
-        await write_news_articles(session, adapter(page), Writer(data), settings(), NOW)
+        # A year-old headline is past FEED_AI_MAX_AGE_DAYS by default; here its year is tested.
+        year_old = settings(feed_ai_max_age_days=400)
+        await write_news_articles(session, adapter(page), Writer(data), year_old, NOW)
         assert item.status == "published", item.check_issues
         assert old.status == "held"
         assert any("2026-11-12" in i["text"] for i in old.check_issues)

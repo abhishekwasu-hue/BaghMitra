@@ -302,7 +302,8 @@ async def test_an_uncollected_submission_waits_again_after_the_batch_window(
         writer = BatchWriter(sound(f"{HOST}/a1"))
         site = adapter(pages("/a1"))
         await write_news_articles(session, site, writer, settings(), NOW)
-        run = await write_news_articles(session, site, writer, settings(), NOW + timedelta(days=4))
+        recent = settings(feed_ai_max_age_days=7)
+        run = await write_news_articles(session, site, writer, recent, NOW + timedelta(days=4))
         assert run.submitted == 1
         assert len(writer.submits) == 2
 

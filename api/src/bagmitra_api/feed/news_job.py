@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from bagmitra_api.core.settings import Settings, get_settings
 from bagmitra_api.db.session import get_sessionmaker
-from bagmitra_api.feed.ai import AnthropicFeedAi, FeedArticleWriter
+from bagmitra_api.feed.ai import AnthropicFeedAi, FeedArticleWriter, Usage
 from bagmitra_api.feed.backfill import BackfillOutcome, backfill_news_source
 from bagmitra_api.feed.dedup import AnthropicDuplicateCheck, DuplicateCheck
 from bagmitra_api.feed.gr_portal import FetchOutcome
@@ -35,6 +35,7 @@ from bagmitra_api.feed.news_articles import (
     write_news_articles,
 )
 from bagmitra_api.feed.seed import seed_feed_sources
+from bagmitra_api.feed.spend import month_spend, over_budget, save_spend
 from bagmitra_api.feed.threads import (
     THREADS_PER_RUN,
     AnthropicThreader,
@@ -90,24 +91,48 @@ async def article_step(  # noqa: PLR0913 - the run with its clock and optional f
     now: datetime,
     prefilter: HeadlineFilter | None = None,
     dedup: DuplicateCheck | None = None,
+    spent: list[Usage] | None = None,
 ) -> tuple[ArticleRun, ArticleRun]:
     """New headlines are judged by the headline filter (Q150) and the kept ones get their
     article; then the held articles are checked again with the current checks (owner
     2026-11-10: every run, no separate command; no model call)."""
-    written = await write_news_articles(session, adapter, writer, settings, now, prefilter, dedup)
+    written = await write_news_articles(
+        session, adapter, writer, settings, now, prefilter, dedup, spent
+    )
     await session.commit()
     rechecked = await recheck_held_articles(session, adapter, settings)
     await session.commit()
     return written, rechecked
 
 
-async def thread_step(session: AsyncSession, threader: FeedThreader | None) -> ThreadRun:
+async def thread_step(
+    session: AsyncSession,
+    threader: FeedThreader | None,
+    settings: Settings,
+    now: datetime,
+    spent: list[Usage] | None = None,
+) -> ThreadRun:
     """Q139: every run puts published news without a topic into one, oldest first, at most
     THREADS_PER_RUN items. New items and, after deploy, the already published ones are
-    threaded this way (no manual step); safe to repeat."""
-    run = await thread_news(session, threader, limit=THREADS_PER_RUN)
+    threaded this way (no manual step); safe to repeat. Not once the month's news AI budget
+    is used up (owner 2026-12-22); the AI answers' cost is saved."""
+    if over_budget(settings, await month_spend(session, now)):
+        run = ThreadRun(skipped_reason="monthly AI budget reached")
+    else:
+        run = await thread_news(session, threader, limit=THREADS_PER_RUN)
+        await save_spend(session, spent, now)
     await session.commit()
     return run
+
+
+async def budget_line(session: AsyncSession, settings: Settings, now: datetime) -> str:
+    """The run's last log line: the month's news AI spend against the budget."""
+    return json.dumps(
+        {
+            "ai_spend_month_usd": round(await month_spend(session, now), 4),
+            "budget_usd": settings.feed_ai_news_monthly_budget_usd,
+        }
+    )
 
 
 async def main() -> int:  # pragma: no cover - thin CLI wrapper
@@ -130,16 +155,24 @@ async def main() -> int:  # pragma: no cover - thin CLI wrapper
             prefilter = AnthropicHeadlineFilter(writer) if writer is not None else None
             # Owner 2026-12-14: a repeat of a recent report is not written again.
             dedup = AnthropicDuplicateCheck(writer) if writer is not None else None
+            spent = writer.spent if writer is not None else None
+            now = datetime.now(UTC)
             articles, rechecked = await article_step(
-                session, adapter, writer, settings, datetime.now(UTC), prefilter, dedup
+                session, adapter, writer, settings, now, prefilter, dedup, spent
             )
             threads = await thread_step(
-                session, AnthropicThreader(writer) if writer is not None else None
+                session,
+                AnthropicThreader(writer) if writer is not None else None,
+                settings,
+                now,
+                spent,
             )
+            budget = await budget_line(session, settings, now)
     print(summary.to_json())
     print(json.dumps(asdict(articles)))
     print(json.dumps({"recheck": asdict(rechecked)}))
     print(json.dumps({"threads": asdict(threads)}))
+    print(budget)
     return 0
 
 

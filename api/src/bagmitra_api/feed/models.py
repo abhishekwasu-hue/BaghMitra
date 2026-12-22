@@ -281,3 +281,26 @@ class FeedKnowledgeRun(Base):
     # published | held | review | not_relevant | no_input | retry
     result: Mapped[str] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class FeedAiSpend(Base):
+    """One AI answer's billed tokens and their cost at list price (owner 2026-12-22: the news
+    AI stays within FEED_AI_NEWS_MONTHLY_BUDGET_USD). Written by the news job; append-only,
+    service-only."""
+
+    __tablename__ = "feed_ai_spend"
+    private_table = True
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    # news (the job that made the call)
+    job: Mapped[str] = mapped_column(String(16))
+    # article | small (headline filter, same-story check, topic thread) | ...
+    purpose: Mapped[str] = mapped_column(String(16))
+    model: Mapped[str] = mapped_column(String(64))
+    input_tokens: Mapped[int] = mapped_column(Integer)
+    output_tokens: Mapped[int] = mapped_column(Integer)
+    batch: Mapped[bool] = mapped_column(Boolean)
+    usd: Mapped[float] = mapped_column(Float)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
