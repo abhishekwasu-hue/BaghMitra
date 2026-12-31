@@ -44,6 +44,32 @@ void main() {
     expect(sale('i4', paid: 99999999).duesPaise, 0); // overpaid never negative
   });
 
+  test(
+    'deductions larger than the gross amount: no dues, summary still builds',
+    () {
+      // 10 kg x ₹100 per quintal = ₹10 gross, ₹50 deductions, nothing paid.
+      final s = sale(
+        'i5',
+        kg: 10,
+        rate: 10000,
+        deductions: 5000,
+        status: 'pending',
+        paid: 0,
+      );
+      expect(s.netPaise, -4000);
+      expect(s.duesPaise, 0);
+      expect(
+        AccountsSummary.of(
+          expenses: const [],
+          incomes: [s],
+          areaAcres: 1,
+          treeCount: null,
+        ).duesPaise,
+        0,
+      );
+    },
+  );
+
   test('bahar summary: totals, per acre, per tree, per tonne, profit', () {
     final summary = AccountsSummary.of(
       expenses: [
