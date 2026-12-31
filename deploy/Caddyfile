@@ -1,6 +1,8 @@
 # Caddy: HTTPS for the API domain (certificate from Let's Encrypt, renewed automatically).
 {$API_DOMAIN} {
 	encode gzip
+	# Browsers use HTTPS only for this domain for a year (no downgrade on a first http visit).
+	header Strict-Transport-Security "max-age=31536000"
 	# Body cap at the edge (S-06); the API checks its own, smaller per-route caps too.
 	request_body {
 		max_size 50MB
