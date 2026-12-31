@@ -31,6 +31,7 @@ from bagmitra_api.billing.models import (
 )
 from bagmitra_api.core.errors import ErrorBody
 from bagmitra_api.core.settings import Settings, get_settings
+from bagmitra_api.db.locks import PHOTO_ANALYSIS_LOCK
 from bagmitra_api.db.models import Plot
 from bagmitra_api.db.session import get_sessionmaker
 from bagmitra_api.main import create_app
@@ -50,6 +51,7 @@ from bagmitra_api.photo_ai.profiles import known_keys, profiles
 from bagmitra_api.photo_ai.retention import purge_samples
 from bagmitra_api.photos.exif import PNG_SIGNATURE, NotPngError, strip_png_metadata
 from bagmitra_api.photos.storage import PhotoStorageError, SignedUrl
+from bagmitra_api.routers import photo_analysis as photo_analysis_route
 from bagmitra_api.routers.photo_analysis import get_photo_analyser
 from bagmitra_api.routers.scouting_photos import get_photo_storage
 from tests.conftest import JWT_SECRET, make_token
@@ -1008,3 +1010,21 @@ def test_other_error_bodies_carry_no_details_key() -> None:
         "message": "y",
         "request_id": "z",
     }
+
+
+async def test_the_owner_lock_is_taken_before_the_limit_check(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Parallel requests of one farmer run one at a time (audit 2026-12-31: all of them
+    passed the limit check before any sample was stored)."""
+    locks: list[tuple[int, uuid.UUID]] = []
+
+    async def record(_session: object, cls: int, owner: uuid.UUID) -> None:
+        locks.append((cls, owner))
+
+    monkeypatch.setattr(photo_analysis_route, "lock_owner", record)
+    plot = await add_plot(engine)
+    async with api(engine, Claude(), Storage()) as client:
+        res = await client.post(f"/v1/plots/{plot}/photo-analysis", headers=ME, **upload())
+    assert res.status_code == 200, res.text
+    assert [cls for cls, _ in locks] == [PHOTO_ANALYSIS_LOCK]
