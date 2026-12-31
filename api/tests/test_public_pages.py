@@ -258,8 +258,10 @@ async def test_pages_need_no_auth_load_nothing_and_skip_openapi(pages: httpx.Asy
         # Raised from 30 000 for the crop photo analysis text (Q135; Marathi is 3 bytes a letter),
         # to 35 000 for the reactions line (Q146), and to 37 000 for the owner's AI-text
         # section (2026-11-14, his Marathi words kept as given), and to 38 000 for the company
-        # that runs BaagMitra (2026-12-10, Q166).
-        assert len(resp.content) < 38_000
+        # that runs BaagMitra (2026-12-10, Q166), and to 48 000 for the market link and
+        # feedback sections (audit 2026-12-31: the policy must name what the Data safety form
+        # declares).
+        assert len(resp.content) < 48_000
         head = await pages.head(path)
         assert head.status_code == 200
     spec = (await pages.get("/openapi.json")).json()
@@ -313,3 +315,36 @@ async def test_privacy_page_names_the_grievance_officer_when_set(settings: Setti
         body = (await c.get("/privacy")).text
     assert "तक्रार अधिकारी: शरयू &lt;b&gt;गायगोले&lt;/b&gt;, संपर्क: 8652091107" in body
     assert "Grievance Officer: शरयू &lt;b&gt;गायगोले&lt;/b&gt;, contact: 8652091107" in body
+
+
+async def test_privacy_page_covers_the_market_link_and_feedback() -> None:
+    """Audit 2026-12-31: the market link is on in production (Q117) and in-app feedback is
+    declared in the Data safety form, so the policy names both, in both languages, with the
+    erase delay from MARKET_LINK_ERASE_AFTER_DAYS and what is kept after deletion (Q68, Q116)."""
+    cfg = Settings(
+        environment="test",
+        database_url="sqlite+aiosqlite://",
+        supabase_jwt_secret=JWT_SECRET,
+        market_link_erase_after_days=90,
+    )
+    async for client in _client(cfg):
+        body = (await client.get("/privacy")).text
+    flat = " ".join(body.split())
+    for text in (
+        "Market link (selling your harvest; only if you use it)",
+        "never your phone, village, plot or GPS",
+        "sees your name, profile phone, village, taluka, district, plot name",
+        "one precise GPS reading at registration, to prevent fraud",
+        "erased after 90 days",
+        "the fingerprint of your phone's push token, and season package payment records",
+        "Other BaagMitra users",
+        '"Give feedback": only when you tap Send',
+        "बाजार जोडणी (माल विक्री; वापरल्यासच)",
+        "फोन, गाव, बाग किंवा GPS दिसत नाही",
+        "९० दिवसांनंतर पुसली जाते",
+        "हंगाम पॅकेज देयकांच्या नोंदी",
+        '"अभिप्राय द्या"',
+    ):
+        assert text in flat, text
+    # The old claims that contradicted the market link are gone.
+    assert "Read once, only when you mark a plot location" not in flat
