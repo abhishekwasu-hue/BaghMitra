@@ -579,6 +579,13 @@ def test_postgres_backup_restores_after_downgrade_base() -> None:
         text=True,
     ).stdout
     assert functions.count("CREATE OR REPLACE FUNCTION") == 6
+    # A pg_dump newer than the server (CI: the runner's client against Postgres 16) writes
+    # settings the server does not know, such as `SET transaction_timeout` (pg_dump 17+). The
+    # VPS backup runs its own pinned client image (deploy/backup.sh PG_IMAGE); the line is
+    # dropped here only so the test does not depend on the runner's client version.
+    tables = "\n".join(
+        line for line in tables.splitlines() if not line.startswith("SET transaction_timeout")
+    )
     command.downgrade(cfg, "base")
     engine = create_engine(url.replace("+asyncpg", "+psycopg"))
     with engine.begin() as conn:
