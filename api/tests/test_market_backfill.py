@@ -218,12 +218,6 @@ async def test_string_and_number_prices_and_dd_mm_yyyy_dates_are_parsed(
         (httpx.Response(200, json={"total": 1, "records": ["odd"]}), REASON_BAD_RESPONSE),
         (httpx.Response(200, text="<html>busy</html>"), REASON_BAD_RESPONSE),
         (httpx.Response(200, json=["odd"]), REASON_BAD_RESPONSE),
-        (
-            httpx.Response(
-                200, json={"total": 1, "records": [archive_row("K", TODAY, 1, Arrival_Date="x")]}
-            ),
-            REASON_BAD_RESPONSE,
-        ),
     ],
 )
 async def test_a_bad_answer_is_a_market_error(
@@ -480,3 +474,15 @@ async def test_archive_pages_wait_longer_than_the_daily_pull(settings: Settings)
     async with market_http(s, httpx.MockTransport(handler)) as http:
         await archive_client(http, s).prices(commodity="Orange", since=TODAY)
     assert seen[0]["read"] == s.market_archive_timeout_seconds > s.market_timeout_seconds
+
+
+async def test_a_row_with_an_unreadable_date_is_skipped(
+    settings: Settings, waits: list[float]
+) -> None:
+    """Like the daily pull (audit 2026-12-31): one bad row no longer fails the whole page."""
+    rows = [archive_row("K", TODAY, 1, Arrival_Date="x"), archive_row("K", TODAY, 2)]
+    response = httpx.Response(200, json={"total": 2, "records": rows})
+    s = keyed(settings)
+    async with market_http(s, httpx.MockTransport(lambda _: response)) as http:
+        prices = await archive_client(http, s).prices(commodity="Orange", since=TODAY)
+    assert len(prices) == 1
