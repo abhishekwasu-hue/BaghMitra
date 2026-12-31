@@ -12,7 +12,7 @@ from html import escape
 
 from bagmitra_api.public_pages.entity import CIN, LEGAL_NAME, REGISTERED_ADDRESS
 
-LAST_UPDATED = {"mr": "१० डिसेंबर २०२६", "en": "10 December 2026"}
+LAST_UPDATED = {"mr": "३१ डिसेंबर २०२६", "en": "31 December 2026"}
 DELETION_DAYS = {"mr": "३० दिवसांत", "en": "within 30 days"}
 
 _IF = {"mr": "चालू केले असल्यास", "en": "if turned on"}
@@ -51,8 +51,15 @@ def grievance_line(lang: str, name: str, contact: str) -> str:
 _MARATHI_DIGITS = str.maketrans("0123456789", "०१२३४५६७८९")
 
 
-def _mr(email: str, retention_days: int, photo_days: int, grievance: str) -> str:
+def _mr(
+    email: str,
+    retention_days: int,
+    photo_days: int,
+    grievance: str,
+    market_days: int = 180,
+) -> str:
     i = _if("mr")
+    market_days_mr = str(market_days).translate(_MARATHI_DIGITS)
     retention_days_mr = str(retention_days).translate(_MARATHI_DIGITS)
     photo_days_mr = str(photo_days).translate(_MARATHI_DIGITS)
     return f"""
@@ -98,9 +105,31 @@ Google त्याच्या संमती-पानावर दाखव�
 लागू.</li>
 <li>पीक-नुकसान दाव्याचे फोटो, टिपा, तपासणी अहवालाच्या फाइल आणि योजनेच्या कागदपत्रांच्या खुणा फक्त
 फोनवरच राहतात.</li></ul>
+<h3>बाजार जोडणी (माल विक्री; वापरल्यासच)</h3>
+<ul><li>बागायतदाराने विक्रीसाठी दाखवलेला माल (लॉट): पीक, जात, टन, दर्जा, काढणीचा काळ, स्वतःचा
+अपेक्षित दर (ऐच्छिक), प्रोफाइलमधील गाव/तालुका/जिल्हा, आणि ॲपच्या कॅमेऱ्याने घेतलेले ३ ते ८ फोटो
+त्यांच्या वेळेसह व GPS बिंदूसह. साठवण्यापूर्वी फोटोतील EXIF काढली जाते. GPS बिंदू फक्त फोटो
+नकाशावरील बागेतच घेतले का हे तपासण्यासाठी वापरले जातात.</li>
+<li>पडताळलेल्या व्यापारी/मध्यस्थांना लॉटमध्ये फक्त तुमचे पहिले नाव, पीक, जात, बागेचे एकर, टन,
+दर्जा, फोटो, काढणीचा काळ आणि जिल्हा दिसतो; फोन, गाव, बाग किंवा GPS दिसत नाही.</li>
+<li>तुम्ही एखाद्या व्यापाऱ्याची मागणी (interest) स्वीकारल्यावर: त्या व्यापाऱ्याला (आणि त्यात
+नाव असलेल्या मध्यस्थाला) तुमचे नाव, प्रोफाइलचा फोन, गाव, तालुका, जिल्हा, बागेचे नाव आणि बागेचा
+नकाशावरील बिंदू दिसतो; तुम्हाला त्यांचे नाव व फोन दिसतो.</li>
+<li>व्यापारी, निर्यातदार, मध्यस्थ आणि सेवा देणारे नोंदणी करतात तेव्हा: नाव, फर्म, संपर्क फोन
+(पडताळणीनंतर लॉगिन केलेल्या वापरकर्त्यांना दिसतो; नोंदणीपूर्वी हे सांगितले जाते), गावे/बाजार,
+तालुका, जिल्हा, पिके किंवा सेवा क्षेत्र, नोंदणी क्रमांक (GSTIN, APMC, FSSAI, IEC, APEDA) आणि
+कागदपत्रांचे फोटो (EXIF काढून) आमच्या हाताने तपासणीसाठी, आणि फसवणूक टाळण्यासाठी नोंदणीच्या वेळी
+एकदाच अचूक GPS ठिकाण. अचूक बिंदू फक्त आमचे admin आणि तुम्ही पाहू शकता; इतरांना फक्त ठिकाणाचे नाव
+व तारीख दिसते.</li>
+<li>मूल्यांकन (स्टार व खुणा, मजकूर नाही), तक्रारी व त्यांचे फोटो (EXIF काढून), ब्लॉक, अटी
+स्वीकारल्याची वेळ; एका फोनवरील दोन खात्यांनी एकमेकांना मूल्यांकन देऊ नये म्हणून फोनच्या push
+token ची ओळख-खूण (hash, token नाही).</li>
+<li>विक्री हंगाम पॅकेजसाठी तुम्ही ॲपबाहेर (UPI/रोख/बँक) केलेल्या देयकाची नोंद आमचे admin करतात:
+रक्कम, पद्धत, देयक संदर्भ (UTR), तारीख, मुदत, पावती क्रमांक.</li></ul>
 <h3>ठिकाण (location)</h3>
-<ul><li>फक्त तुम्ही बागेचे ठिकाण/सीमा नोंदवता किंवा दाव्याचा फोटो जोडता तेव्हा एकदाच वाचले
-जाते. पार्श्वभूमीत ठिकाण पाहिले जात नाही.</li></ul>
+<ul><li>फक्त तुम्ही बागेचे ठिकाण/सीमा नोंदवता, दाव्याचा फोटो जोडता, बाजार जोडणीसाठी लॉटचा फोटो
+घेता किंवा व्यापारी/मध्यस्थ/सेवा देणारे म्हणून नोंदणी करता तेव्हाच वाचले जाते. पार्श्वभूमीत ठिकाण
+पाहिले जात नाही.</li></ul>
 <h3>आवाज</h3>
 <ul><li>आवाजाने लिहिताना फोनची स्वतःची बोलणे-ओळख सेवा (बहुतेक Android फोनवर Google ची) आवाजाचे
 अक्षरात रूपांतर करते; ती सेवा तिच्या नियमांनुसार आवाज ऑनलाइन प्रक्रिया करू शकते. बागमित्रच्या
@@ -118,6 +147,9 @@ Google त्याच्या संमती-पानावर दाखव�
 शोधण्यासाठी. IP पत्ता, query आणि नोंदींचा मजकूर log मध्ये नसतो. Log ला आकाराची मर्यादा आहे
 (प्रत्येक सेवेसाठी सुमारे ५० MB); त्यापुढे जुने log आपोआप पुसले जातात. त्रुटी अहवाल सेवा
 (Sentry) {i}: त्रुटींची माहिती तिथे जाते.</li>
+<li>"अभिप्राय द्या": तुम्ही पाठवा दाबल्यावरच प्रकार (अडचण/सूचना/प्रश्न), लिहिलेला किंवा बोललेला
+मजकूर, ॲपची आवृत्ती, फोनचे मॉडेल आणि (ऐच्छिक) screenshot (EXIF काढून) जातो. खाते काढल्यावर पुसला
+जातो.</li>
 <li>फोनवरचा छोटा log फोनवरच राहतो; तुम्ही "Logs पाठवा" दाबल्यासच तुम्ही निवडलेल्या ॲपने
 जातो.</li>
 <li>योजना (plan) आणि तिची मुदत. बागमित्र कार्ड किंवा बँक तपशील घेत नाही.</li></ul>
@@ -142,6 +174,8 @@ Google त्याच्या संमती-पानावर दाखव�
 <li><b>Anthropic</b> (AI) {i}: सरकारी GR/परिपत्रकाचा मजकूर, तपासणीचा पिकाचा फोटो आणि वाचायचा
 बिलाचा फोटो (EXIF शिवाय); नाव, नंबर किंवा बागेचे ठिकाण नाही.</li>
 <li><b>Sentry</b> {i}: त्रुटी अहवाल. <b>सर्व्हर भाड्याने देणारी कंपनी</b>: API चालवण्यासाठी.</li>
+<li><b>बागमित्रचे इतर वापरकर्ते</b> (बाजार जोडणी वापरल्यासच): फक्त वर "बाजार जोडणी" मध्ये
+सांगितलेली माहिती, सांगितलेल्या व्यक्तींना.</li>
 <li>कायद्याने बंधनकारक असल्यासच सरकारी यंत्रणांना.</li></ul>
 
 <h2 id="mr-keep">५. किती काळ ठेवतो</h2>
@@ -157,6 +191,12 @@ Google त्याच्या संमती-पानावर दाखव�
 {DELETION_DAYS["mr"]} आम्ही हाताने काढतो. आमच्या रोजच्या डेटाबेस बॅकअपमधील प्रत १४ दिवसांत
 संपते; होस्टिंग सेवेच्या स्वतःच्या बॅकअपमधील प्रत त्यांच्या मुदतीनंतर संपते. सर्व्हरवर फक्त
 "एक खाते काढले" अशी, कोणतीही वैयक्तिक माहिती नसलेली नोंद राहते.</li>
+<li>बाजार जोडणी: खाते काढल्यावर तुमची बाजार जोडणीतील माहिती लगेच लपवली जाते (दाखवलेले लॉट मागे
+घेतले जातात) आणि {market_days_mr} दिवसांनंतर पुसली जाते (प्रोफाइल, पडताळणीच्या नोंदी व कागदपत्रे,
+नोंदणीचे ठिकाण, तक्रारी, ब्लॉक, लॉट व त्यांचे फोटो). ही माहिती पुसली जात नाही: तुम्ही दिलेले व
+तुम्हाला मिळालेले मूल्यांकन (नावाशिवाय दिसते), आधीच झालेली ओळख (introduction) इतर
+व्यक्तीच्या नोंदीत (त्या लॉटचे फोटो व मजकूर पुसून), admin च्या कारवाईची नोंद (फक्त खाते
+क्रमांक), फोनच्या push token ची ओळख-खूण आणि हंगाम पॅकेज देयकांच्या नोंदी.</li>
 <li>योजनेच्या (plan) देयकांच्या नोंदी (कार्ड किंवा बँक तपशील नसलेल्या) हिशोबासाठी ठेवल्या
 जातात.</li>
 <li>Sign out केल्यावर नोंदी फोनवर राहतात; त्याच फोनवर दुसरे खाते सुरू केल्यास (सर्व नोंदी
@@ -188,8 +228,9 @@ Google त्याच्या संमती-पानावर दाखव�
 
 <h2 id="mr-security">९. सुरक्षा</h2>
 <ul><li>ॲप आणि सर्व्हरमधील सर्व संवाद HTTPS ने. प्रत्येक विनंतीचा लॉगिन token तपासला जातो.</li>
-<li>प्रत्येक खाते फक्त स्वतःच्या नोंदी पाहू/बदलू शकते: सर्व्हर कोड प्रत्येक नोंदीचा मालक
-तपासतो. डेटाबेसचा थेट प्रवेश (Supabase Data API) ॲपच्या लॉगिनसाठी पूर्ण बंद आहे; row-level
+<li>प्रत्येक खाते फक्त स्वतःच्या नोंदी पाहू/बदलू शकते (बाजार जोडणीत वर सांगितलेली माहिती
+सोडून): सर्व्हर कोड प्रत्येक नोंदीचा मालक तपासतो. डेटाबेसचा थेट प्रवेश (Supabase Data API)
+ॲपच्या लॉगिनसाठी पूर्ण बंद आहे; row-level
 security हे आणखी एक संरक्षण म्हणून चालू आहे.</li>
 <li>फोटो खाजगी साठवणीत, थोड्या वेळासाठीच्या दुव्यांनी. सर्व्हरच्या गुप्त चाव्या ॲपमध्ये नसतात.</li></ul>
 
@@ -209,7 +250,13 @@ security हे आणखी एक संरक्षण म्हणून च
 """
 
 
-def _en(email: str, retention_days: int, photo_days: int, grievance: str) -> str:
+def _en(
+    email: str,
+    retention_days: int,
+    photo_days: int,
+    grievance: str,
+    market_days: int = 180,
+) -> str:
     i = _if("en")
     return f"""
 <h2 id="en-about">1. About this policy</h2>
@@ -257,9 +304,34 @@ is kept, to count the limits. A bill photo kept with a record is backed up only 
 backup is on, as described above. Your signup consent covers this.</li>
 <li>Crop-loss claim photos and notes, lab report files and the scheme document ticks stay on
 your phone only.</li></ul>
+<h3>Market link (selling your harvest; only if you use it)</h3>
+<ul><li>A lot a grower offers for sale: crop, variety, tonnes, quality, harvest window, your own
+asking rate (optional), the village / taluka / district from your profile, and 3 to 8 photos
+taken in the app camera with their time and GPS point. Photo details (EXIF) are removed before
+storing. The GPS points are used only to check that the photos were taken in your mapped
+plot.</li>
+<li>Verified traders and brokers see only your first name, crop, variety, orchard acres,
+tonnes, quality, photos, harvest window and district of a lot; never your phone, village, plot
+or GPS.</li>
+<li>When you accept a trader's interest: that trader (and the broker named in it) sees your
+name, profile phone, village, taluka, district, plot name and the plot's map pin; you see
+their name and phone.</li>
+<li>When a trader, exporter, broker or service provider registers: name, firm, contact phone
+(shown to signed-in users once verified; you are told this before you submit), villages /
+markets, taluka, district, crops or service areas, registration numbers (GSTIN, APMC, FSSAI,
+IEC, APEDA) and document photos (EXIF removed) for our manual check, and one precise GPS
+reading at registration, to prevent fraud. The exact point is seen only by our admin and by
+you; others see the place name and date.</li>
+<li>Ratings (stars and tags, no text), reports and their photos (EXIF removed), blocks, and
+when you accepted the terms; a fingerprint (hash, not the token) of your phone's push token,
+so two accounts on one phone cannot rate each other.</li>
+<li>For a season sale package, our admin records the payment you made outside the app (UPI,
+cash or bank): amount, method, payment reference (UTR), date, validity and receipt
+number.</li></ul>
 <h3>Location</h3>
-<ul><li>Read once, only when you mark a plot location or boundary or add a claim photo. There is
-no background tracking.</li></ul>
+<ul><li>Read only when you mark a plot location or boundary, add a claim photo, take a lot photo
+for the market link, or register as a trader, broker or service provider. There is no
+background tracking.</li></ul>
 <h3>Voice</h3>
 <ul><li>Voice typing uses your phone's own speech service (on most Android phones, Google's),
 which may process the audio online under its own terms. BaagMitra's server never receives audio.
@@ -279,6 +351,9 @@ delete your account. Task reminders are scheduled on the phone.</li>
 troubleshooting. They do not contain your IP address, query strings or record contents. Logs
 are capped in size (about 50 MB per service); older lines are deleted automatically. Error
 reporting (Sentry) {i}: receives error details.</li>
+<li>"Give feedback": only when you tap Send, the kind (problem / suggestion / question), the
+typed or spoken text, the app version, the phone model and an optional screenshot (EXIF
+removed). Erased with the account.</li>
 <li>A small log on the phone stays there unless you tap "Send logs" and pick an app.</li>
 <li>Your plan and its period. BaagMitra does not collect card or bank details.</li></ul>
 
@@ -304,6 +379,8 @@ data.</li>
 for analysis and bill photos sent to be read (without EXIF); no name, number or plot
 location.</li>
 <li><b>Sentry</b> {i}: error reports. <b>The server hosting company</b>: to run the API.</li>
+<li><b>Other BaagMitra users</b> (only if you use the market link): only what section 2
+"Market link" describes, to the people it names.</li>
 <li>Government authorities only where the law requires it.</li></ul>
 
 <h2 id="en-keep">5. How long we keep it</h2>
@@ -321,6 +398,13 @@ registered devices, notice marks and backed-up photos are erased at once. The si
 nightly database backups expire within 14 days; copies in the hosting service's own backups
 expire on its schedule. The server keeps only a record that "an account was deleted", with no
 personal data.</li>
+<li>Market link: when the account is deleted, your market-link data is hidden at once (offered
+lots are withdrawn) and erased after {market_days} days (profiles, verification records and
+documents, the registration location, reports, blocks, lots and their photos). Not erased:
+ratings you gave and received (shown without a name), an introduction already made, in the
+other person's records (with that lot's photos and text removed), the log of admin actions
+(account id only), the fingerprint of your phone's push token, and season package payment
+records.</li>
 <li>Records of plan payments (with no card or bank details) are kept for accounting.</li>
 <li>Signing out keeps the records on the phone. If another account signs in on the same phone
 (after everything was sent), the previous account's records and photos are removed from the
@@ -355,8 +439,9 @@ entered, tell us and we will delete it.</p>
 <h2 id="en-security">9. Security</h2>
 <ul><li>All traffic between the app and the server uses HTTPS; every request's sign-in token is
 verified.</li>
-<li>Each account can read and change only its own records: the server code checks the owner
-of every record. Direct database access (the Supabase Data API) is closed to app sign-ins;
+<li>Each account can read and change only its own records (apart from what the market link
+shows, as described in section 2): the server code checks the owner of every record. Direct
+database access (the Supabase Data API) is closed to app sign-ins;
 row-level security stays on as a further guard.</li>
 <li>Photos are in private storage behind short-lived links. Server secrets are never in the
 app.</li></ul>
@@ -378,18 +463,20 @@ information.</p>
 """
 
 
-def section(
+def section(  # noqa: PLR0913 - one value per setting the text names
     lang: str,
     email: str,
     retention_days: int,
     photo_days: int = 730,
     grievance_officer: tuple[str, str] = ("", ""),
+    market_days: int = 180,
 ) -> str:
     """One language's full policy as a `<section>` (anchor `#mr` or `#en`).
     `retention_days`: SYNC_PAYLOAD_RETENTION_DAYS (LD-09); `photo_days`:
     PHOTO_AI_RETENTION_DAYS (Q135); `grievance_officer`: (name, contact) from
-    MARKET_LINK_GRIEVANCE_NAME / _CONTACT (Q166)."""
+    MARKET_LINK_GRIEVANCE_NAME / _CONTACT (Q166); `market_days`:
+    MARKET_LINK_ERASE_AFTER_DAYS (Q68)."""
     write = _mr if lang == "mr" else _en
     grievance = grievance_line(lang, *grievance_officer)
-    body = write(email, retention_days, photo_days, grievance)
+    body = write(email, retention_days, photo_days, grievance, market_days)
     return f'<section id="{lang}" lang="{lang}">{body}</section>'

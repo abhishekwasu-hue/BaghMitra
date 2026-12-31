@@ -14,6 +14,9 @@ class DemoAuthRepository implements AuthRepository {
   AuthSession? get current => _current;
 
   @override
+  Future<String?> accessToken() async => _current?.accessToken;
+
+  @override
   Stream<AuthSession?> sessions() => _controller.stream;
 
   @override

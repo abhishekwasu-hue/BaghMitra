@@ -213,7 +213,7 @@ final photoAnalysisApiProvider = Provider<PhotoAnalysisApi>((ref) {
   return HttpPhotoAnalysisApi(
     createApi(
       baseUrl: Uri.parse(config.apiBaseUrl),
-      token: () => auth.current?.accessToken,
+      token: auth.accessToken,
       timeouts: photoAnalysisTimeouts,
     ),
   );

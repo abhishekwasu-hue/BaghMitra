@@ -5,9 +5,13 @@ import 'dart:io';
 // starts from a clean phone and a fresh pull.
 import 'package:bagmitra/data/local/database.dart';
 import 'package:bagmitra/features/auth/domain/auth.dart';
+import 'package:bagmitra/features/bills/data/bill_photos.dart';
+import 'package:bagmitra/features/lab_tests/data/lab_report_files.dart';
+import 'package:bagmitra/features/scouting/data/scouting_photos.dart';
 import 'package:bagmitra/features/walkthrough/data/walkthrough_flag.dart';
 import 'package:bagmitra/sync/account_guard.dart';
 import 'package:bagmitra/sync/sync_engine.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -86,6 +90,20 @@ void main() {
     expect(await guard.check(second.userId), AccountCheck.same);
   });
 
+  test('a write the server rejected also blocks another account', () async {
+    // Rejected writes were never stored on the server: a switch would lose them for good.
+    await seedFirstAccount(db, sent: false);
+    await db
+        .update(db.outboxEntries)
+        .write(
+          const OutboxEntriesCompanion(state: Value(OutboxState.rejected)),
+        );
+    expect(await guard.check(second.userId), AccountCheck.blocked);
+    expect(await guard.unsentCount(), 1);
+    await expectLater(guard.switchTo(second), throwsStateError);
+    expect(await db.select(db.plots).get(), hasLength(1));
+  });
+
   test('another account is blocked while writes are unsent', () async {
     await seedFirstAccount(db, sent: false);
     expect(await guard.check(second.userId), AccountCheck.blocked);
@@ -102,6 +120,10 @@ void main() {
     final photos = Directory('${docs.path}/scouting_photos')..createSync();
     final claims = Directory('${docs.path}/claim_photos')..createSync();
     final reports = Directory('${docs.path}/lab_reports')..createSync();
+    final bills = Directory('${docs.path}/bill_photos')..createSync();
+    final lots = Directory('${docs.path}/market_lot_photos')..createSync();
+    File('${bills.path}/b1.jpg').writeAsStringSync('x');
+    File('${lots.path}/p1.jpg').writeAsStringSync('x');
     File('${photos.path}/r1.jpg').writeAsStringSync('x');
     File('${claims.path}/c1.jpg').writeAsStringSync('x');
     File('${reports.path}/l1.pdf').writeAsStringSync('x');
@@ -116,6 +138,8 @@ void main() {
     expect(photos.existsSync(), isFalse);
     expect(claims.existsSync(), isFalse);
     expect(reports.existsSync(), isFalse);
+    expect(bills.existsSync(), isFalse);
+    expect(lots.existsSync(), isFalse);
     expect(keep.existsSync(), isTrue, reason: 'only the photo folders go');
   });
 
@@ -213,5 +237,19 @@ void main() {
       );
       await unmountApp(tester);
     });
+  });
+
+  test('every photo folder the app writes is erased with the account', () {
+    final providers = File('lib/app/providers.dart').readAsStringSync();
+    final names = {
+      DeviceScoutingPhotos.folder,
+      for (final m in RegExp(r"folderName: '([a-z_]+)'").allMatches(providers))
+        m.group(1)!,
+    };
+    expect(AccountGuard.photoFolders.toSet(), containsAll(names));
+    expect(
+      AccountGuard.photoFolders,
+      containsAll([billPhotoFolder, labReportFolder]),
+    );
   });
 }

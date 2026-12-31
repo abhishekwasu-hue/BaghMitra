@@ -30,6 +30,7 @@ from bagmitra_api.auth.jwt import AuthenticatedUser, CurrentUser, require_role
 from bagmitra_api.core.errors import ApiError, ErrorResponse
 from bagmitra_api.core.settings import Settings, get_settings
 from bagmitra_api.db.base import as_utc
+from bagmitra_api.db.locks import PHOTO_ANALYSIS_LOCK, lock_owner
 from bagmitra_api.db.models import Plot
 from bagmitra_api.db.session import DbSession
 from bagmitra_api.feed.ai import AiUnavailableError
@@ -202,6 +203,9 @@ async def analyse_photo(  # noqa: PLR0913 - path, form fields and dependencies
     if len(data) > ctx.settings.photo_max_bytes:
         raise ApiError(413, "photo_too_large", f"at most {ctx.settings.photo_max_bytes} bytes")
     media_type, clean = clean_photo(data)
+    # One analysis at a time per farmer, held until the sample is committed: parallel
+    # requests would all pass the limit check below (audit 2026-12-31).
+    await lock_owner(session, PHOTO_ANALYSIS_LOCK, user.id)
     now = datetime.now(UTC)
     hit = await limit_hit(session, user.id, now)
     if hit is not None:

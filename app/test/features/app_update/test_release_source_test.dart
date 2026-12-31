@@ -126,6 +126,7 @@ void main() {
         String test = '',
         String repo = '',
         bool demo = false,
+        bool play = false,
       }) => AppConfig(
         productName: 'BaagMitra',
         apiBaseUrl: 'https://api.test',
@@ -135,6 +136,7 @@ void main() {
         testBuild: test,
         speechEngine: 'on_device',
         testReleasesRepo: repo,
+        playStore: play,
       );
       expect(
         updateSourceKind(config(test: 'abc1234', repo: _repo)),
@@ -143,6 +145,8 @@ void main() {
       expect(updateSourceKind(config(test: 'abc1234')), UpdateSourceKind.none);
       expect(updateSourceKind(config()), UpdateSourceKind.server);
       expect(updateSourceKind(config(demo: true)), UpdateSourceKind.none);
+      // The Play bundle never points to the self-hosted APK.
+      expect(updateSourceKind(config(play: true)), UpdateSourceKind.none);
     },
   );
 }

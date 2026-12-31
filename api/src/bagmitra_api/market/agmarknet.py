@@ -74,6 +74,10 @@ def parse_records(payload: dict[str, Any]) -> list[MandiPrice]:
         market, day = _text(r.get("market")), _text(r.get("arrival_date"))
         if modal is None or market is None or day is None:
             continue  # a row without a modal price, market or date says nothing usable
+        try:
+            arrival = datetime.strptime(day, "%d/%m/%Y").date()
+        except ValueError:
+            continue  # one badly dated row must not stop the whole pull
         prices.append(
             MandiPrice(
                 market=market,
@@ -82,7 +86,7 @@ def parse_records(payload: dict[str, Any]) -> list[MandiPrice]:
                 commodity=_text(r.get("commodity")) or "",
                 variety=_text(r.get("variety")),
                 grade=_text(r.get("grade")),
-                day=datetime.strptime(day, "%d/%m/%Y").date(),
+                day=arrival,
                 min_rs_per_quintal=_rupees(r.get("min_price")),
                 max_rs_per_quintal=_rupees(r.get("max_price")),
                 modal_rs_per_quintal=modal,
@@ -113,7 +117,12 @@ class AgmarknetClient:
             raise MarketUnavailableError(str(exc)) from exc
         if response.status_code != httpx.codes.OK:
             raise MarketUnavailableError(f"HTTP {response.status_code}")
-        payload: dict[str, Any] = response.json()
+        try:
+            payload = response.json()
+        except ValueError as exc:  # an HTML error page with status 200
+            raise MarketUnavailableError("response is not JSON", code=REASON_BAD_RESPONSE) from exc
+        if not isinstance(payload, dict):
+            raise MarketUnavailableError("response is not an object", code=REASON_BAD_RESPONSE)
         return payload
 
     async def prices(

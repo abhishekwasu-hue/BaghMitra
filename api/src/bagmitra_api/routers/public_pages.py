@@ -77,6 +77,7 @@ async def privacy_page(
             days,
             photo_days,
             (settings.market_link_grievance_name, settings.market_link_grievance_contact),
+            settings.market_link_erase_after_days,
         )
         for code in langs
     )

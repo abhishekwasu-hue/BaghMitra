@@ -185,7 +185,7 @@ final apiProvider = Provider<Bagmitra>((ref) {
   final auth = ref.watch(authRepositoryProvider);
   return createApi(
     baseUrl: Uri.parse(config.apiBaseUrl),
-    token: () => auth.current?.accessToken,
+    token: auth.accessToken,
   );
 });
 

@@ -22,8 +22,15 @@ from bagmitra_api.feed.ai import (
     AiUnavailableError,
 )
 from bagmitra_api.feed.article import ArticleSet, parse_articles
+from bagmitra_api.feed.gr_portal import FetchFailedError
 from bagmitra_api.feed.models import FeedItem, FeedItemI18n, FeedReviewEvent, FeedSource
-from bagmitra_api.feed.news_articles import recheck_held_articles, write_news_articles
+from bagmitra_api.feed.news import is_public_web_url
+from bagmitra_api.feed.news_articles import (
+    MAX_PAGE_BYTES,
+    recheck_held_articles,
+    write_news_articles,
+)
+from bagmitra_api.feed.news_articles import _page as news_page
 from tests.test_feed_api import ai_box, api, approve_publish, create, ocr_box
 from tests.test_feed_article import SOURCE, payload
 from tests.test_feed_news import HOST, Server, adapter, news_source
@@ -413,3 +420,43 @@ async def test_every_news_run_also_rechecks_held_articles(engine: AsyncEngine) -
         assert written.published == 0
         assert rechecked.published == 1
         assert item.status == "published"
+
+
+@pytest.mark.parametrize(
+    ("url", "public"),
+    [
+        ("https://www.agrowon.com/news/1", True),
+        ("https://8.8.8.8/a", True),
+        ("http://api:8000/admin", False),
+        ("http://db/x", False),
+        ("http://localhost/x", False),
+        ("http://169.254.169.254/latest/meta-data", False),
+        ("http://10.0.0.5/x", False),
+        ("http://[::1]/x", False),
+        ("http://printer.local/x", False),
+        ("https:///nohost", False),
+    ],
+)
+def test_article_links_must_be_public_web_addresses(url: str, public: bool) -> None:
+    """A feed entry must not send the server to its own network (audit 2026-12-31)."""
+    assert is_public_web_url(url) is public
+
+
+async def test_an_internal_link_is_refused_without_any_request() -> None:
+    server = pages()
+    with pytest.raises(FetchFailedError, match="not a public web address"):
+        await news_page(adapter(server), "http://db:5432/x")
+    assert server.calls == []
+
+
+async def test_a_page_over_the_cap_is_stopped_while_streaming() -> None:
+    big = b"x" * (MAX_PAGE_BYTES + 1)
+    server = Server({"/robots.txt": httpx.Response(404), "/big": httpx.Response(200, content=big)})
+    with pytest.raises(FetchFailedError, match="page larger than"):
+        await news_page(adapter(server), f"{HOST}/big")
+    # Declared too big: refused from the header alone.
+    declared = httpx.Response(200, headers={"content-length": str(MAX_PAGE_BYTES + 5)}, content=b"")
+    with pytest.raises(FetchFailedError, match="page larger than"):
+        await adapter(Server({"/d": declared})).page(f"{HOST}/d", MAX_PAGE_BYTES)
+    ok = Server({"/robots.txt": httpx.Response(404), "/ok": httpx.Response(200, content=b"hi")})
+    assert await news_page(adapter(ok), f"{HOST}/ok") == b"hi"

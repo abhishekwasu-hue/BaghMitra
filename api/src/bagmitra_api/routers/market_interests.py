@@ -431,6 +431,11 @@ async def accept_interest(  # noqa: PLR0913 - path and dependencies
         raise ApiError(409, "lot_not_published")
     if offer.status != "open":
         raise ApiError(409, "interest_not_open")
+    # A block either way hides the interest from the grower's list; it cannot be accepted by
+    # its id either, or both sides would see each other's contacts (spec v1.5 §4C).
+    for other in (offer.buyer_user_id, offer.broker_user_id):
+        if other is not None and await is_blocked_between(session, lot.owner_id, other):
+            raise ApiError(404, "interest_not_found")
     trader = await _verified_profile(session, BuyerProfile, user_id=offer.buyer_user_id, pid=None)
     broker = (
         await _verified_profile(session, BrokerProfile, user_id=offer.broker_user_id, pid=None)

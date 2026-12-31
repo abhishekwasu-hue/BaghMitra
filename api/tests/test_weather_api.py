@@ -18,6 +18,7 @@ from bagmitra_api.main import create_app
 from bagmitra_api.weather.open_meteo import CurrentWeather, DailyWeather, WeatherUnavailableError
 from bagmitra_api.weather.service import (
     CurrentWeatherCache,
+    alert_days,
     cell_for,
     get_clock,
     get_current_cache,
@@ -426,3 +427,15 @@ async def test_cache_keeps_cells_apart_and_retries_after_a_failure() -> None:
     provider.current_fail = False
     await cache.get(provider, (21.25, 77.75), late, window)
     assert len(provider.current_calls) == 4, "a failure is not cached as fresh"
+
+
+def test_alert_window_counts_from_the_india_date() -> None:
+    """Between 00:00 and 05:30 IST the UTC date is still yesterday; the stored days are India
+    dates (Open-Meteo `timezone=auto`), so the rules still read 7 forecast days (audit
+    2026-12-31)."""
+    cfg = Settings(environment="test", weather_alert_forecast_days=7)
+    days = [
+        DailyWeather(date(2027, 1, 1) + timedelta(days=n), 30, 15, 0, 50, 10) for n in range(10)
+    ]
+    now = datetime(2026, 12, 31, 19, 0, tzinfo=UTC)  # 1 Jan 00:30 IST
+    assert alert_days(days, cfg, now)[-1].day == date(2027, 1, 8)

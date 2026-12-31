@@ -11,6 +11,10 @@ void main() {
     expect(formatInt(3200, 'mr'), '३,२००');
     expect(formatInt(3200, 'hi'), '3,200');
     expect(formatRupees(3200, 'mr'), '₹३,२००');
+    // A loss: the sign before the symbol, never "₹-१,५००" (audit 2026-12-31).
+    expect(formatRupees(-1500, 'mr'), '−₹१,५००');
+    expect(formatPaise(-150050, 'en'), '−₹1,500.50');
+    expect(formatPaise(-40000, 'en'), '−₹400');
     expect(formatPercent(8, 'en'), '8%');
   });
 

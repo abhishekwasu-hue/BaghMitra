@@ -9,9 +9,10 @@ import 'test_release_source.dart';
 enum UpdateSourceKind { server, github, none }
 
 /// Release APK: our server (`GET /v1/app/version`). Test APK: its GitHub pre-releases (a
-/// test-key APK cannot install the server's release-key APK, audit BG-07). Demo: nothing.
+/// test-key APK cannot install the server's release-key APK, audit BG-07). Demo and the
+/// Google Play bundle (Play updates it): nothing.
 UpdateSourceKind updateSourceKind(AppConfig config) {
-  if (config.demoMode) return UpdateSourceKind.none;
+  if (config.demoMode || config.playStore) return UpdateSourceKind.none;
   if (!config.isTestBuild) return UpdateSourceKind.server;
   return config.testReleasesRepo.isEmpty
       ? UpdateSourceKind.none

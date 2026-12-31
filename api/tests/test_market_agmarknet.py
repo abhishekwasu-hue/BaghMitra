@@ -207,3 +207,24 @@ def test_settings_price_the_owners_fruit_list() -> None:
         "wheat",
         "maize",
     }
+
+
+def test_a_row_with_an_unreadable_date_is_skipped_not_fatal() -> None:
+    """One badly dated row must not stop the scheduled pull (audit 2026-12-31)."""
+    rows = [dict(SAMPLE["records"][0]), dict(SAMPLE["records"][0], arrival_date="2026-10-25")]
+    prices = parse_records({"records": rows})
+    assert [p.day for p in prices] == [date(2026, 10, 24)]
+
+
+async def test_a_page_that_is_not_json_is_a_bad_response() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("api-key") == "list":
+            return httpx.Response(200, json=["not", "an", "object"])
+        return httpx.Response(200, text="<html>maintenance</html>")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        for key in ("html", "list"):
+            client = AgmarknetClient(http, base_url="https://x.test", resource_id="r", api_key=key)
+            with pytest.raises(MarketUnavailableError) as err:
+                await client.prices(commodity="Orange")
+            assert err.value.code == REASON_BAD_RESPONSE

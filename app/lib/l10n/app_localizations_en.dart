@@ -1136,10 +1136,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String boundaryCorners(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count corners',
+      other: '$countString corners',
       one: '1 corner',
     );
     return '$_temp0';
@@ -1171,10 +1175,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String boundaryMarked(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count corners',
+      other: '$countString corners',
       one: '1 corner',
     );
     return 'Boundary marked: $_temp0';
@@ -1365,7 +1373,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String dueInDays(int n) {
-    return 'In $n days';
+    final intl.NumberFormat nNumberFormat = intl.NumberFormat.decimalPattern(
+      localeName,
+    );
+    final String nString = nNumberFormat.format(n);
+
+    return 'In $nString days';
   }
 
   @override
@@ -2234,11 +2247,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String accountBlockedBody(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
       other:
-          '$count records of the previous account are still waiting to send.',
+          '$countString records of the previous account are still waiting to send.',
       one: '1 record of the previous account is still waiting to send.',
     );
     return '$_temp0 Sign in again with that account and open the app with internet on so they are sent. Then sign in with this account.';
@@ -2605,10 +2622,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String labTestValuesCount(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count values',
+      other: '$countString values',
       one: '1 value',
       zero: 'Add values',
     );
@@ -2646,7 +2667,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String schemeDocsReady(int have, int total) {
-    return '$have of $total ready';
+    final intl.NumberFormat haveNumberFormat = intl.NumberFormat.decimalPattern(
+      localeName,
+    );
+    final String haveString = haveNumberFormat.format(have);
+    final intl.NumberFormat totalNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return '$haveString of $totalString ready';
   }
 
   @override
@@ -2890,7 +2919,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String loginResendIn(int seconds) {
-    return 'Resend OTP in $seconds s';
+    final intl.NumberFormat secondsNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String secondsString = secondsNumberFormat.format(seconds);
+
+    return 'Resend OTP in $secondsString s';
   }
 
   @override
@@ -2922,10 +2955,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String syncRejectedBanner(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count entries to check',
+      other: '$countString entries to check',
       one: '1 entry to check',
     );
     return '$_temp0';
@@ -4825,7 +4862,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String mlRateStarsOf(int count) {
-    return '$count of 5 stars';
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '$countString of 5 stars';
   }
 
   @override
@@ -5409,7 +5450,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String reactionChipSemantics(String label, int count) {
-    return '$label, $count';
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '$label, $countString';
   }
 
   @override

@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../data/local/database.dart';
 import '../features/auth/domain/auth.dart';
+import '../features/bills/data/bill_photos.dart';
 import '../features/lab_tests/data/lab_report_files.dart';
 import '../features/scouting/data/photo_backup.dart';
 import '../features/scouting/data/scouting_photos.dart';
@@ -35,12 +36,15 @@ class AccountGuard {
   final AppDatabase _db;
   final Future<void> Function()? deletePhotos;
 
-  /// Photo folders of the previous account (scouting, claim kit and lab reports); removed
-  /// on a switch.
+  /// Photo folders of the previous account (scouting, bills, claim kit, lab reports and
+  /// market lots); removed on a switch and when the account is deleted. Every
+  /// `folderName:` used in app/providers.dart must be listed here.
   static const photoFolders = [
     DeviceScoutingPhotos.folder,
+    billPhotoFolder,
     'claim_photos',
     labReportFolder,
+    'market_lot_photos',
   ];
 
   /// Deletes [photoFolders] under the app documents folder.
@@ -77,12 +81,18 @@ class AccountGuard {
         : AccountCheck.switchable;
   }
 
-  /// Writes still waiting to reach the server.
+  /// Writes not stored on the server: still waiting, or turned down by it (the sync
+  /// screen lets the owner fix or drop those). A switch would lose them for good.
   Future<int> unsentCount() async {
     final count = _db.outboxEntries.id.count();
     final query = _db.selectOnly(_db.outboxEntries)
       ..addColumns([count])
-      ..where(_db.outboxEntries.state.equalsValue(OutboxState.pending));
+      ..where(
+        _db.outboxEntries.state.isInValues([
+          OutboxState.pending,
+          OutboxState.rejected,
+        ]),
+      );
     return (await query.getSingle()).read(count) ?? 0;
   }
 

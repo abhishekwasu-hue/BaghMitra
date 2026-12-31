@@ -29,6 +29,7 @@ from bagmitra_api.bills.models import BillRead
 from bagmitra_api.bills.read import AnthropicBillReader, Bill, BillReader
 from bagmitra_api.core.errors import ApiError, ErrorResponse
 from bagmitra_api.core.settings import Settings, get_settings
+from bagmitra_api.db.locks import BILL_READ_LOCK, lock_owner
 from bagmitra_api.db.session import DbSession
 from bagmitra_api.feed.ai import AiUnavailableError
 from bagmitra_api.routers.photo_analysis import clean_photo
@@ -125,6 +126,9 @@ async def read_bill(
     if len(data) > settings.photo_max_bytes:
         raise ApiError(413, "photo_too_large", f"at most {settings.photo_max_bytes} bytes")
     media_type, clean = clean_photo(data)
+    # One bill reading at a time per farmer, held until the count row is committed (audit
+    # 2026-12-31: parallel requests all passed the limit check).
+    await lock_owner(session, BILL_READ_LOCK, user.id)
     now = datetime.now(UTC)
     hit = await bill_limit_hit(session, user.id, now)
     if hit is not None:

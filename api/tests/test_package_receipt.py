@@ -6,14 +6,16 @@ from __future__ import annotations
 
 import re
 import uuid
+from datetime import date, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import select
 
 from bagmitra_api.db.models import PushDevice
 from bagmitra_api.market_link.package_models import PackageGrant
-from bagmitra_api.market_link.package_notice import gst_split
+from bagmitra_api.market_link.package_notice import gst_split, last_day
 from bagmitra_api.push.sender import PushMessage, PushUnavailableError, SendResult
 from bagmitra_api.routers.admin_package import get_push_sender
 from tests.test_market_lots_sync import headers
@@ -152,3 +154,14 @@ async def test_no_sender_no_push(pkg: Any) -> None:
     await ready(pkg)
     grower, _ = await published(pkg)
     assert (await grant(pkg, grower, "UTR565656565656")).status_code == 201
+
+
+def test_last_day_is_the_day_before_an_end_at_india_midnight() -> None:
+    """valid_until is exclusive: a 30-day package from 1 Jan 00:00 IST is live through 30 Jan
+    (audit 2026-12-31: the receipt said 31 Jan)."""
+    india = ZoneInfo("Asia/Kolkata")
+    start = datetime(2027, 1, 1, tzinfo=india)
+    assert last_day(start + timedelta(days=30)) == date(2027, 1, 30)
+    # Started mid-day: live until that time on the last date, so that date is printed.
+    midday = datetime(2027, 1, 1, 14, 0, tzinfo=india)
+    assert last_day(midday + timedelta(days=30)) == date(2027, 1, 31)

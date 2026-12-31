@@ -139,6 +139,9 @@ jobs:
           # the same repository variable as the Test APK; the spec §5 legal-gate records are
           # still to be recorded in admin (OPEN_QUESTIONS Q117).
           MARKET_LINK: ${{ vars.MARKET_LINK || 'false' }}
+          # The API's entitlement public key (repository variable; public, not a secret). Empty:
+          # no paid-feature snapshot verifies on the phone, as before (audit 2026-12-31).
+          ENTITLEMENT_PUBLIC_KEY: ${{ vars.ENTITLEMENT_PUBLIC_KEY }}
           # Empty unless the push step wrote google-services.json.
           PUSH: ${{ steps.push.outputs.push }}
         run: |
@@ -155,6 +158,7 @@ jobs:
             --dart-define=SARKARI_SANDESH="$SARKARI_SANDESH" \
             --dart-define=PHONE_LOGIN="$PHONE_LOGIN" \
             --dart-define=MARKET_LINK="$MARKET_LINK" \
+            --dart-define=ENTITLEMENT_PUBLIC_KEY="$ENTITLEMENT_PUBLIC_KEY" \
             ${PUSH:+--dart-define=PUSH=true}
       - name: Check signature and version codes
         env:
@@ -240,6 +244,7 @@ jobs:
           SARKARI_SANDESH: ${{ inputs.sarkari_sandesh }}
           PHONE_LOGIN: ${{ vars.PHONE_LOGIN || 'false' }}
           MARKET_LINK: ${{ vars.MARKET_LINK || 'false' }}
+          ENTITLEMENT_PUBLIC_KEY: ${{ vars.ENTITLEMENT_PUBLIC_KEY }}
           # Empty unless the push step wrote google-services.json.
           PUSH: ${{ steps.push.outputs.push }}
         run: |
@@ -253,6 +258,8 @@ jobs:
             --dart-define=SARKARI_SANDESH="$SARKARI_SANDESH" \
             --dart-define=PHONE_LOGIN="$PHONE_LOGIN" \
             --dart-define=MARKET_LINK="$MARKET_LINK" \
+            --dart-define=ENTITLEMENT_PUBLIC_KEY="$ENTITLEMENT_PUBLIC_KEY" \
+            --dart-define=PLAY_STORE=true \
             ${PUSH:+--dart-define=PUSH=true}
       - name: Check the App Bundle
         env:

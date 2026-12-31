@@ -31,10 +31,12 @@ from bagmitra_api.bills.read import (
     system_prompt,
 )
 from bagmitra_api.core.settings import Settings, get_settings
+from bagmitra_api.db.locks import BILL_READ_LOCK
 from bagmitra_api.db.session import get_sessionmaker
 from bagmitra_api.main import create_app
 from bagmitra_api.photo_ai.limits import day_window, month_window
 from bagmitra_api.photo_ai.models import PhotoAnalysisSample
+from bagmitra_api.routers import bills as bills_route
 from bagmitra_api.routers.bills import get_bill_reader
 from bagmitra_api.routers.scouting_photos import get_photo_storage
 from tests.test_market_link_registration import JPEG
@@ -619,3 +621,19 @@ async def test_account_erasure_includes_the_bill_reads(engine: AsyncEngine) -> N
     async with async_sessionmaker(engine)() as session:
         owners = set(await session.scalars(select(BillRead.owner_id)))
     assert owners == {OTHER_FARMER}
+
+
+async def test_the_owner_lock_is_taken_before_the_limit_check(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Parallel bill readings of one farmer run one at a time (audit 2026-12-31)."""
+    locks: list[int] = []
+
+    async def record(_session: object, cls: int, _owner: uuid.UUID) -> None:
+        locks.append(cls)
+
+    monkeypatch.setattr(bills_route, "lock_owner", record)
+    async with api(engine, Claude(BILL), storage=Storage()) as client:
+        res = await client.post(URL, headers=ME, **upload())
+    assert res.status_code == 200, res.text
+    assert locks == [BILL_READ_LOCK]

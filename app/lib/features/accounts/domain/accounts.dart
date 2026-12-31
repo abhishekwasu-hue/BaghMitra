@@ -101,9 +101,12 @@ class Income {
       (quantityKg * ratePaisePerQuintal / kgPerQuintal).round();
   int get netPaise => grossPaise - deductionsPaise;
 
-  /// What the buyer still owes; never negative, zero once marked paid.
-  int get duesPaise =>
-      paymentStatus == 'paid' ? 0 : (netPaise - paidPaise).clamp(0, netPaise);
+  /// What the buyer still owes; never negative, zero once marked paid. Deductions larger
+  /// than the gross amount leave nothing owed (clamp would throw on a negative net).
+  int get duesPaise {
+    final owed = netPaise - paidPaise;
+    return paymentStatus == 'paid' || owed <= 0 ? 0 : owed;
+  }
 
   Map<String, Object?> toPayload() => {
     'plot_id': plotId,

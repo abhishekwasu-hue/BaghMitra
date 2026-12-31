@@ -23,6 +23,7 @@ from bagmitra_api.core.errors import ApiError, ErrorResponse
 from bagmitra_api.core.settings import Settings, get_settings
 from bagmitra_api.db.models import ScoutingRecord
 from bagmitra_api.db.session import DbSession
+from bagmitra_api.market_link.models import MarketLotPhoto
 from bagmitra_api.photos.storage import (
     PhotoNotFoundError,
     PhotoStorage,
@@ -99,6 +100,10 @@ async def _own_record(
 ) -> ScoutingRecord:
     record = await session.get(ScoutingRecord, record_id)
     if record is None or record.owner_id != user.id or record.deleted_at is not None:
+        raise ApiError(404, "scouting_record_not_found")
+    # Lot photos use the same `<owner>/<id>.jpg` key: a scouting record carrying a lot photo's
+    # id must not reach that file (spec v1.5 §4B, published lot photos change only by publish).
+    if await session.get(MarketLotPhoto, record_id) is not None:
         raise ApiError(404, "scouting_record_not_found")
     return record
 

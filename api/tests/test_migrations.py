@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import shutil
+import subprocess
 import uuid
 from pathlib import Path
 
@@ -531,3 +533,80 @@ def test_0028_label_claim_details_idempotent_and_reversible(tmp_path: Path) -> N
         conn.execute(text("UPDATE alembic_version SET version_num = '0028'"))
     command.downgrade(cfg, "0027")  # nothing left to drop: no error
     engine.dispose()
+
+
+def _backup_functions_sql() -> str:
+    script = (API_DIR.parent / "deploy" / "backup.sh").read_text(encoding="utf-8")
+    line = next(x for x in script.splitlines() if x.startswith("FUNCTIONS_SQL="))
+    return line.split('"', 2)[1]
+
+
+@pytest.mark.postgres
+@pytest.mark.skipif("POSTGRES_TEST_URL" not in os.environ, reason="needs POSTGRES_TEST_URL")
+@pytest.mark.skipif(shutil.which("pg_dump") is None, reason="needs pg_dump and psql")
+def test_postgres_backup_restores_after_downgrade_base() -> None:
+    """deploy/backup.sh output loads with ON_ERROR_STOP after `alembic downgrade base`
+    (runbook vps-deploy.md section 7): the public functions that RLS policies and triggers
+    call come first, so the restore does not stop at the first trigger."""
+    url = os.environ["POSTGRES_TEST_URL"]
+    pg_url = url.replace("postgresql+asyncpg:", "postgresql:")
+    cfg = _config(url)
+    command.upgrade(cfg, "head")
+    psql, pg_dump = shutil.which("psql"), shutil.which("pg_dump")
+    assert psql
+    assert pg_dump
+    functions = subprocess.run(  # noqa: S603 - fixed arguments, test only
+        [
+            psql,
+            "-X",
+            "-A",
+            "-t",
+            "-q",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-c",
+            _backup_functions_sql(),
+            pg_url,
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    tables = subprocess.run(  # noqa: S603 - fixed arguments, test only
+        [pg_dump, "--table=public.*", "--no-owner", "--no-privileges", pg_url],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert functions.count("CREATE OR REPLACE FUNCTION") == 6
+    # A pg_dump newer than the server (CI: the runner's client against Postgres 16) writes
+    # settings the server does not know, such as `SET transaction_timeout` (pg_dump 17+). The
+    # VPS backup runs its own pinned client image (deploy/backup.sh PG_IMAGE); the line is
+    # dropped here only so the test does not depend on the runner's client version.
+    tables = "\n".join(
+        line for line in tables.splitlines() if not line.startswith("SET transaction_timeout")
+    )
+    command.downgrade(cfg, "base")
+    engine = create_engine(url.replace("+asyncpg", "+psycopg"))
+    with engine.begin() as conn:
+        conn.execute(text("DROP TABLE IF EXISTS public.alembic_version"))
+    subprocess.run(  # noqa: S603 - fixed arguments, test only
+        [psql, "-q", "-v", "ON_ERROR_STOP=1", pg_url],
+        input="SET check_function_bodies = false;\n" + functions + tables,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == (
+            ScriptDirectory.from_config(cfg).get_current_head()
+        )
+        triggers = conn.execute(
+            text(
+                "SELECT count(*) FROM pg_trigger"
+                " WHERE NOT tgisinternal AND tgname LIKE '%no_change'"
+            )
+        ).scalar_one()
+        assert triggers > 0
+    engine.dispose()
+    command.upgrade(cfg, "head")

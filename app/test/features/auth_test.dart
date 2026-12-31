@@ -44,6 +44,7 @@ void main() {
       await emitted;
       expect(repo.current, same(s));
       expect(s.userId, '00000000-0000-4000-8000-919876543210');
+      expect(await repo.accessToken(), s.accessToken);
     });
 
     test('rejects a bad phone and a bad code', () async {

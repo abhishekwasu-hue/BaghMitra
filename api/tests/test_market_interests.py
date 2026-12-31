@@ -420,3 +420,17 @@ async def test_a_lot_hidden_by_the_package_rule_takes_no_interest(ml: Any) -> No
     assert r.json()["error"]["code"] == "lot_not_found"
     await give(ml, grower, "UTR246824682468")
     assert (await send(ml, lot_id, trader)).status_code == 201
+
+
+async def test_accept_refused_when_either_side_blocked_the_other(ml: Any) -> None:
+    """A block hides the interest from the grower's list; accepting it by its id must not
+    create a deal either, or both sides would see each other's contacts (spec v1.5 §4C)."""
+    grower, lot_id, gh = await published(ml)
+    trader = await party(ml)
+    r = await send(ml, lot_id, trader)
+    assert r.status_code == 201, r.text
+    interest = r.json()["id"]
+    assert (await ml.put(f"/v1/market-link/blocks/{grower}", headers=trader.h)).status_code == 204
+    a = await ml.post(f"/v1/market-link/interests/{interest}/accept", headers=gh)
+    assert a.status_code == 404, a.text
+    assert a.json()["error"]["code"] == "interest_not_found"

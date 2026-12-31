@@ -102,6 +102,14 @@ void main() {
       reason: "the Release APK takes MARKET_LINK from vars, default 'false'",
     );
     expect(releaseYml, contains(r'--dart-define=MARKET_LINK="$MARKET_LINK"'));
+    // Without the API's public key no paid-feature snapshot verifies (audit 2026-12-31).
+    expect(
+      '--dart-define=ENTITLEMENT_PUBLIC_KEY="\$ENTITLEMENT_PUBLIC_KEY"'
+          .allMatches(releaseYml)
+          .length,
+      2,
+      reason: 'APK and AAB both carry the entitlement public key',
+    );
   });
 
   test('the Test APK carries the Sarkari Sandesh feed (owner 2026-11-08), '
@@ -168,38 +176,41 @@ void main() {
             .map((m) => m.group(0)!)
             .toSet();
 
-    test(
-      'built with the same key, run number and dart-defines as the APKs',
-      () {
-        final apk = step('Build production APKs');
-        final aab = step('Build Play App Bundle');
-        expect(
-          RegExp('flutter build appbundle --release').allMatches(yml),
-          hasLength(1),
-        );
-        expect(envOf(aab), envOf(apk));
-        expect(
-          envOf(aab),
-          contains(r'BUILD_NUMBER=${{ steps.meta.outputs.code }}'),
-        );
-        expect(
-          envOf(aab),
-          contains(r'RELEASE_KEY_ALIAS=${{ secrets.RELEASE_KEY_ALIAS }}'),
-        );
-        expect(definesOf(aab), definesOf(apk));
-        expect(
-          definesOf(aab),
-          contains(r'--dart-define=MARKET_LINK="$MARKET_LINK"'),
-        );
-        for (final flag in [
-          r'--build-number="$BUILD_NUMBER"',
-          r'--build-name="$BUILD_NAME"',
-          '--obfuscate',
-        ]) {
-          expect(aab, contains(flag));
-        }
-      },
-    );
+    test('built with the same key, run number and dart-defines as the APKs, plus PLAY_STORE', () {
+      final apk = step('Build production APKs');
+      final aab = step('Build Play App Bundle');
+      expect(
+        RegExp('flutter build appbundle --release').allMatches(yml),
+        hasLength(1),
+      );
+      expect(envOf(aab), envOf(apk));
+      expect(
+        envOf(aab),
+        contains(r'BUILD_NUMBER=${{ steps.meta.outputs.code }}'),
+      );
+      expect(
+        envOf(aab),
+        contains(r'RELEASE_KEY_ALIAS=${{ secrets.RELEASE_KEY_ALIAS }}'),
+      );
+      // The same defines plus PLAY_STORE, which turns off the self-hosted APK update
+      // offer in the Play build (Device and Network Abuse policy).
+      expect(definesOf(aab), {
+        ...definesOf(apk),
+        '--dart-define=PLAY_STORE=true',
+      });
+      expect(definesOf(apk), isNot(contains('--dart-define=PLAY_STORE=true')));
+      expect(
+        definesOf(aab),
+        contains(r'--dart-define=MARKET_LINK="$MARKET_LINK"'),
+      );
+      for (final flag in [
+        r'--build-number="$BUILD_NUMBER"',
+        r'--build-name="$BUILD_NAME"',
+        '--obfuscate',
+      ]) {
+        expect(aab, contains(flag));
+      }
+    });
 
     test(
       'its signature and version code are checked; the debug key is refused',

@@ -105,7 +105,7 @@ final billReadApiProvider = Provider<BillReadApi>((ref) {
   return HttpBillReadApi(
     createApi(
       baseUrl: Uri.parse(config.apiBaseUrl),
-      token: () => auth.current?.accessToken,
+      token: auth.accessToken,
       timeouts: photoAnalysisTimeouts,
     ),
   );

@@ -59,7 +59,7 @@ from bagmitra_api.feed.dedup import DUPLICATE, DuplicateCheck, recent_reports, s
 from bagmitra_api.feed.extract import html_text
 from bagmitra_api.feed.gr_portal import FetchFailedError
 from bagmitra_api.feed.models import FeedItem, FeedItemI18n, FeedReviewEvent, FeedSource
-from bagmitra_api.feed.news import NewsFeedAdapter
+from bagmitra_api.feed.news import NewsFeedAdapter, is_public_web_url
 from bagmitra_api.feed.spend import articles_allowed, month_spend, over_budget, save_spend
 from bagmitra_api.feed.threads import topic_text
 
@@ -447,13 +447,10 @@ async def _prefilter(
 
 
 async def _page(adapter: NewsFeedAdapter, url: str) -> bytes:
+    if not is_public_web_url(url):
+        raise FetchFailedError("fetch_failed", "not a public web address")
     await adapter.check_robots(url)
-    response = await adapter.get(url)
-    if response.status_code >= 400:
-        raise FetchFailedError("fetch_failed", f"HTTP {response.status_code} for the page")
-    if len(response.content) > MAX_PAGE_BYTES:
-        raise FetchFailedError("fetch_failed", f"page larger than {MAX_PAGE_BYTES} bytes")
-    return response.content
+    return await adapter.page(url, MAX_PAGE_BYTES)
 
 
 async def _store(session: AsyncSession, item: FeedItem, result: ArticleSet) -> None:

@@ -59,6 +59,20 @@ class SupabaseAuthRepository implements AuthRepository {
   AuthSession? get current => _map(_client.auth.currentSession);
 
   @override
+  Future<String?> accessToken() async {
+    final session = _client.auth.currentSession;
+    if (session == null) return null;
+    if (!session.isExpired) return session.accessToken;
+    try {
+      final refreshed = await _client.auth.refreshSession();
+      return refreshed.session?.accessToken ?? session.accessToken;
+    } on Exception catch (e) {
+      _log('token refresh failed: ${e.runtimeType}');
+      return session.accessToken;
+    }
+  }
+
+  @override
   Stream<AuthSession?> sessions() =>
       _client.auth.onAuthStateChange.map((e) => _map(e.session));
 
