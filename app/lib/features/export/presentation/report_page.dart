@@ -49,9 +49,8 @@ class ReportPage extends StatelessWidget {
       color: c.ink,
       height: 1.3,
     );
-    // formatPaise puts the sign inside the symbol ("₹-400"); a printed report reads "−₹400".
-    String money(int paise) =>
-        paise < 0 ? '−${formatPaise(-paise, lang)}' : formatPaise(paise, lang);
+    // formatPaise reads "−₹400" for a negative amount.
+    String money(int paise) => formatPaise(paise, lang);
     final strong = body.copyWith(fontWeight: FontWeight.w700);
     final muted = body.copyWith(color: c.inkMuted);
     Widget cells(

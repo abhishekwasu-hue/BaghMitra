@@ -1134,10 +1134,14 @@ class AppLocalizationsMr extends AppLocalizations {
 
   @override
   String boundaryCorners(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count कोपरे',
+      other: '$countString कोपरे',
       one: '१ कोपरा',
     );
     return '$_temp0';
@@ -1169,10 +1173,14 @@ class AppLocalizationsMr extends AppLocalizations {
 
   @override
   String boundaryMarked(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count कोपरे',
+      other: '$countString कोपरे',
       one: '१ कोपरा',
     );
     return 'सीमा नोंदवली: $_temp0';
@@ -1362,7 +1370,12 @@ class AppLocalizationsMr extends AppLocalizations {
 
   @override
   String dueInDays(int n) {
-    return '$n दिवसांत';
+    final intl.NumberFormat nNumberFormat = intl.NumberFormat.decimalPattern(
+      localeName,
+    );
+    final String nString = nNumberFormat.format(n);
+
+    return '$nString दिवसांत';
   }
 
   @override
@@ -2228,10 +2241,14 @@ class AppLocalizationsMr extends AppLocalizations {
 
   @override
   String accountBlockedBody(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'आधीच्या खात्याच्या $count नोंदी अजून पाठवायच्या बाकी आहेत.',
+      other: 'आधीच्या खात्याच्या $countString नोंदी अजून पाठवायच्या बाकी आहेत.',
       one: 'आधीच्या खात्याची १ नोंद अजून पाठवायची बाकी आहे.',
     );
     return '$_temp0 त्या खात्याने पुन्हा लॉगिन करा आणि इंटरनेट चालू ठेवून ॲप उघडा, म्हणजे त्या पाठवल्या जातील. मग या खात्याने लॉगिन करा.';
@@ -2596,10 +2613,14 @@ class AppLocalizationsMr extends AppLocalizations {
 
   @override
   String labTestValuesCount(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count आकडे',
+      other: '$countString आकडे',
       one: '१ आकडा',
       zero: 'आकडे लिहा',
     );
@@ -2638,7 +2659,15 @@ class AppLocalizationsMr extends AppLocalizations {
 
   @override
   String schemeDocsReady(int have, int total) {
-    return '$total पैकी $have तयार';
+    final intl.NumberFormat haveNumberFormat = intl.NumberFormat.decimalPattern(
+      localeName,
+    );
+    final String haveString = haveNumberFormat.format(have);
+    final intl.NumberFormat totalNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    return '$totalString पैकी $haveString तयार';
   }
 
   @override
@@ -2881,7 +2910,11 @@ class AppLocalizationsMr extends AppLocalizations {
 
   @override
   String loginResendIn(int seconds) {
-    return '$seconds सेकंदांनी OTP पुन्हा मागवता येईल';
+    final intl.NumberFormat secondsNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String secondsString = secondsNumberFormat.format(seconds);
+
+    return '$secondsString सेकंदांनी OTP पुन्हा मागवता येईल';
   }
 
   @override
@@ -2914,10 +2947,14 @@ class AppLocalizationsMr extends AppLocalizations {
 
   @override
   String syncRejectedBanner(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count नोंदी तपासायच्या आहेत',
+      other: '$countString नोंदी तपासायच्या आहेत',
       one: '१ नोंद तपासायची आहे',
     );
     return '$_temp0';
@@ -4810,7 +4847,11 @@ class AppLocalizationsMr extends AppLocalizations {
 
   @override
   String mlRateStarsOf(int count) {
-    return '५ पैकी $count स्टार';
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '५ पैकी $countString स्टार';
   }
 
   @override
@@ -5388,7 +5429,11 @@ class AppLocalizationsMr extends AppLocalizations {
 
   @override
   String reactionChipSemantics(String label, int count) {
-    return '$label, $count';
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '$label, $countString';
   }
 
   @override

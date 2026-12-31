@@ -8,8 +8,10 @@ String _intlLocale(String languageCode) =>
 String formatInt(int value, String languageCode) =>
     NumberFormat.decimalPattern(_intlLocale(languageCode)).format(value);
 
-String formatRupees(int value, String languageCode) =>
-    '₹${formatInt(value, languageCode)}';
+/// "₹३,२००"; a negative amount (a loss) reads "−₹१,५००", the sign before the symbol.
+String formatRupees(int value, String languageCode) => value < 0
+    ? '−₹${formatInt(-value, languageCode)}'
+    : '₹${formatInt(value, languageCode)}';
 
 String formatPercent(int value, String languageCode) =>
     '${formatInt(value, languageCode)}%';
@@ -79,7 +81,8 @@ String formatYear(int year, String languageCode) =>
 String formatPaise(int paise, String languageCode) {
   if (paise % 100 == 0) return formatRupees(paise ~/ 100, languageCode);
   final f = NumberFormat('#,##,##0.00', _intlLocale(languageCode));
-  return '₹${f.format(paise / 100)}';
+  final text = '₹${f.format(paise.abs() / 100)}';
+  return paise < 0 ? '−$text' : text;
 }
 
 /// Exact paise as a plain decimal rupee amount ("1500.00", "-12.50") for spreadsheets: no

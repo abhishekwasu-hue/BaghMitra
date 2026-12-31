@@ -123,7 +123,7 @@ void main() {
       const SyncStatus(connectivity: Connectivity.online, rejected: 2),
     );
     expect(find.byKey(const Key('sync-banner-rejected')), findsOneWidget);
-    expect(find.text('2 नोंदी तपासायच्या आहेत'), findsOneWidget);
+    expect(find.text('२ नोंदी तपासायच्या आहेत'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('sync-banner-action')));
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));

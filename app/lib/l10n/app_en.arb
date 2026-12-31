@@ -590,7 +590,8 @@
   "@boundaryCorners": {
     "placeholders": {
       "count": {
-        "type": "int"
+        "type": "int",
+        "format": "decimalPattern"
       }
     }
   },
@@ -618,7 +619,8 @@
   "@boundaryMarked": {
     "placeholders": {
       "count": {
-        "type": "int"
+        "type": "int",
+        "format": "decimalPattern"
       }
     }
   },
@@ -682,7 +684,7 @@
   "noTasksToday": "Today is clear",
   "taskOverdue": "Overdue",
   "dueInDays": "In {n} days",
-  "@dueInDays": {"placeholders": {"n": {"type": "int"}}},
+  "@dueInDays": {"placeholders": {"n": {"type": "int", "format": "decimalPattern"}}},
   "editPlot": "Edit block",
   "plotOpenRecords": "Bahar, sprays and accounts",
   "plotBoundaryNone": "Mark the boundary",
@@ -976,7 +978,7 @@
   "accountSwitchContinue": "Continue",
   "accountBlockedTitle": "Records waiting to send on this phone",
   "accountBlockedBody": "{count, plural, =1{1 record of the previous account is still waiting to send.} other{{count} records of the previous account are still waiting to send.}} Sign in again with that account and open the app with internet on so they are sent. Then sign in with this account.",
-  "@accountBlockedBody": {"placeholders": {"count": {"type": "int"}}},
+  "@accountBlockedBody": {"placeholders": {"count": {"type": "int", "format": "decimalPattern"}}},
   "accountPreviousPhone": "Previous account: {phone}",
   "@accountPreviousPhone": {"placeholders": {"phone": {"type": "String"}}},
   "insuranceTitle": "Crop insurance",
@@ -1096,7 +1098,7 @@
   "labTestLabLine": "Lab: {name}",
   "@labTestLabLine": {"placeholders": {"name": {"type": "String"}}},
   "labTestValuesCount": "{count, plural, =0{Add values} =1{1 value} other{{count} values}}",
-  "@labTestValuesCount": {"placeholders": {"count": {"type": "int"}}},
+  "@labTestValuesCount": {"placeholders": {"count": {"type": "int", "format": "decimalPattern"}}},
   "labTestNoValues": "Type the values from the report here.",
   "labTestEditAction": "Edit",
   "schemesTitle": "Schemes and documents",
@@ -1108,7 +1110,7 @@
   "schemeDocuments": "Documents usually needed",
   "schemeDocumentsHint": "Tick what you already have.",
   "schemeDocsReady": "{have} of {total} ready",
-  "@schemeDocsReady": {"placeholders": {"have": {"type": "int"}, "total": {"type": "int"}}},
+  "@schemeDocsReady": {"placeholders": {"have": {"type": "int", "format": "decimalPattern"}, "total": {"type": "int", "format": "decimalPattern"}}},
   "schemeNotConfirmed": "Please confirm on the official page",
   "schemeWhereToApply": "Where to apply",
   "schemeFeedItems": "Related govt notices",
@@ -1188,7 +1190,7 @@
   "loginPhoneUnavailable": "Please sign in with Google for now",
   "loginResendOtp": "Resend OTP",
   "loginResendIn": "Resend OTP in {seconds} s",
-  "@loginResendIn": {"placeholders": {"seconds": {"type": "int"}}},
+  "@loginResendIn": {"placeholders": {"seconds": {"type": "int", "format": "decimalPattern"}}},
   "loginOtpResent": "A new OTP has been sent",
   "loginChangeNumber": "Change number",
   "loginTitleGoogle": "Start with your Google account",
@@ -1199,7 +1201,7 @@
   "signInAgain": "Sign in",
   "syncSignedOutBanner": "Sign in again to send your entries",
   "syncRejectedBanner": "{count, plural, =1{1 entry to check} other{{count} entries to check}}",
-  "@syncRejectedBanner": {"placeholders": {"count": {"type": "int"}}},
+  "@syncRejectedBanner": {"placeholders": {"count": {"type": "int", "format": "decimalPattern"}}},
   "syncReview": "Review",
   "syncRejectedTitle": "Entries to check",
   "syncRejectedHelp": "Send each entry again, or remove it from this list; the record on the phone stays as it is.",
@@ -1855,7 +1857,7 @@
   "@mlRateLocked": {"placeholders": {"date": {"type": "String"}}},
   "mlRateNoText": "Only stars and ticks.",
   "mlRateStarsOf": "{count} of 5 stars",
-  "@mlRateStarsOf": {"placeholders": {"count": {"type": "int"}}},
+  "@mlRateStarsOf": {"placeholders": {"count": {"type": "int", "format": "decimalPattern"}}},
   "mlRateSave": "Save rating",
   "mlRateAnswerAll": "Give stars on every line",
   "mlRateSaved": "Rating saved",
@@ -2070,7 +2072,7 @@
   "reactionThanksToast": "Thank you!",
   "@reactionThanksToast": {"description": "Short toast after the reader chooses a reaction."},
   "reactionChipSemantics": "{label}, {count}",
-  "@reactionChipSemantics": {"description": "Screen-reader label of one reaction chip: its name and how many chose it.", "placeholders": {"label": {"type": "String"}, "count": {"type": "int"}}},
+  "@reactionChipSemantics": {"description": "Screen-reader label of one reaction chip: its name and how many chose it.", "placeholders": {"label": {"type": "String"}, "count": {"type": "int", "format": "decimalPattern"}}},
   "adminFeedReactions": "Reactions",
   "@adminFeedReactions": {"description": "Feed admin tab: readers' emoji reaction counts (Q146)."},
   "adminReactionsMost": "Most helpful",
