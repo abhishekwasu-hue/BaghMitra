@@ -102,6 +102,14 @@ void main() {
       reason: "the Release APK takes MARKET_LINK from vars, default 'false'",
     );
     expect(releaseYml, contains(r'--dart-define=MARKET_LINK="$MARKET_LINK"'));
+    // Without the API's public key no paid-feature snapshot verifies (audit 2026-12-31).
+    expect(
+      '--dart-define=ENTITLEMENT_PUBLIC_KEY="\$ENTITLEMENT_PUBLIC_KEY"'
+          .allMatches(releaseYml)
+          .length,
+      2,
+      reason: 'APK and AAB both carry the entitlement public key',
+    );
   });
 
   test('the Test APK carries the Sarkari Sandesh feed (owner 2026-11-08), '
