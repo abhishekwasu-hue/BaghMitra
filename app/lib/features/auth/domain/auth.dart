@@ -30,6 +30,13 @@ class AuthFailure implements Exception {
 
 abstract interface class AuthRepository {
   AuthSession? get current;
+
+  /// The access token for an API call, refreshed first when it has expired (after a long
+  /// time in the background the first sync otherwise goes out with an expired token, gets
+  /// 401 and shows a false "sign in again"). Null when signed out. Never throws: offline,
+  /// the old token is returned and the server decides.
+  Future<String?> accessToken();
+
   Stream<AuthSession?> sessions();
   Future<void> sendOtp(String phoneE164);
   Future<AuthSession> verifyOtp(String phoneE164, String code);
