@@ -253,6 +253,7 @@ jobs:
             --dart-define=SARKARI_SANDESH="$SARKARI_SANDESH" \
             --dart-define=PHONE_LOGIN="$PHONE_LOGIN" \
             --dart-define=MARKET_LINK="$MARKET_LINK" \
+            --dart-define=PLAY_STORE=true \
             ${PUSH:+--dart-define=PUSH=true}
       - name: Check the App Bundle
         env:

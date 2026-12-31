@@ -168,38 +168,41 @@ void main() {
             .map((m) => m.group(0)!)
             .toSet();
 
-    test(
-      'built with the same key, run number and dart-defines as the APKs',
-      () {
-        final apk = step('Build production APKs');
-        final aab = step('Build Play App Bundle');
-        expect(
-          RegExp('flutter build appbundle --release').allMatches(yml),
-          hasLength(1),
-        );
-        expect(envOf(aab), envOf(apk));
-        expect(
-          envOf(aab),
-          contains(r'BUILD_NUMBER=${{ steps.meta.outputs.code }}'),
-        );
-        expect(
-          envOf(aab),
-          contains(r'RELEASE_KEY_ALIAS=${{ secrets.RELEASE_KEY_ALIAS }}'),
-        );
-        expect(definesOf(aab), definesOf(apk));
-        expect(
-          definesOf(aab),
-          contains(r'--dart-define=MARKET_LINK="$MARKET_LINK"'),
-        );
-        for (final flag in [
-          r'--build-number="$BUILD_NUMBER"',
-          r'--build-name="$BUILD_NAME"',
-          '--obfuscate',
-        ]) {
-          expect(aab, contains(flag));
-        }
-      },
-    );
+    test('built with the same key, run number and dart-defines as the APKs, plus PLAY_STORE', () {
+      final apk = step('Build production APKs');
+      final aab = step('Build Play App Bundle');
+      expect(
+        RegExp('flutter build appbundle --release').allMatches(yml),
+        hasLength(1),
+      );
+      expect(envOf(aab), envOf(apk));
+      expect(
+        envOf(aab),
+        contains(r'BUILD_NUMBER=${{ steps.meta.outputs.code }}'),
+      );
+      expect(
+        envOf(aab),
+        contains(r'RELEASE_KEY_ALIAS=${{ secrets.RELEASE_KEY_ALIAS }}'),
+      );
+      // The same defines plus PLAY_STORE, which turns off the self-hosted APK update
+      // offer in the Play build (Device and Network Abuse policy).
+      expect(definesOf(aab), {
+        ...definesOf(apk),
+        '--dart-define=PLAY_STORE=true',
+      });
+      expect(definesOf(apk), isNot(contains('--dart-define=PLAY_STORE=true')));
+      expect(
+        definesOf(aab),
+        contains(r'--dart-define=MARKET_LINK="$MARKET_LINK"'),
+      );
+      for (final flag in [
+        r'--build-number="$BUILD_NUMBER"',
+        r'--build-name="$BUILD_NAME"',
+        '--obfuscate',
+      ]) {
+        expect(aab, contains(flag));
+      }
+    });
 
     test(
       'its signature and version code are checked; the debug key is refused',

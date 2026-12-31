@@ -15,6 +15,7 @@ class AppConfig {
     this.marketLink = false,
     this.entitlementPublicKey = '',
     this.testReleasesRepo = '',
+    this.playStore = false,
   });
 
   factory AppConfig.fromEnvironment() => const AppConfig(
@@ -52,6 +53,9 @@ class AppConfig {
     // Empty unless defined at build time; the analyzer only sees the empty default.
     // ignore: avoid_redundant_argument_values
     entitlementPublicKey: String.fromEnvironment('ENTITLEMENT_PUBLIC_KEY'),
+    // Off unless defined at build time; the analyzer only sees the false default.
+    // ignore: avoid_redundant_argument_values
+    playStore: bool.fromEnvironment('PLAY_STORE'),
   );
 
   final String productName;
@@ -109,6 +113,11 @@ class AppConfig {
   /// (`--dart-define=TEST_RELEASES_REPO`, set by the Test APK workflow); the test build checks
   /// it for a newer APK. Empty in the production Release APK.
   final String testReleasesRepo;
+
+  /// The Google Play App Bundle (`--dart-define=PLAY_STORE=true`, set only on the
+  /// appbundle step of the Release workflow). Play updates it: the app never offers the
+  /// self-hosted APK (Play's Device and Network Abuse policy).
+  final bool playStore;
 
   bool get isTestBuild => testBuild.isNotEmpty;
 
