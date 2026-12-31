@@ -43,18 +43,28 @@ class BmBottomBar extends StatelessWidget {
           button: true,
           child: InkResponse(
             onTap: onSelect == null ? null : () => onSelect!(i),
+            // At the largest Android font sizes (2.0x) the label no longer fits the 64 dp
+            // bar: it grows up to 1.5x and is cut with an ellipsis after that.
             child: SizedBox(
               height: 64,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  GlyphIcon(items[i].glyph, color: color),
-                  const SizedBox(height: 3),
-                  Text(
-                    items[i].label,
-                    style: BmType.label.copyWith(color: color, fontSize: 12.5),
-                  ),
-                ],
+              child: MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.5,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    GlyphIcon(items[i].glyph, color: color),
+                    const SizedBox(height: 3),
+                    Text(
+                      items[i].label,
+                      style: BmType.label.copyWith(
+                        color: color,
+                        fontSize: 12.5,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -93,11 +103,14 @@ class BmBottomBar extends StatelessWidget {
             bottom: 10 + bottomInset,
             // The camera button below already says this to TalkBack; read it once.
             child: ExcludeSemantics(
-              child: Text(
-                cameraLabel,
-                style: BmType.label.copyWith(
-                  color: c.accentInk,
-                  fontWeight: FontWeight.w700,
+              child: MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.5,
+                child: Text(
+                  cameraLabel,
+                  style: BmType.label.copyWith(
+                    color: c.accentInk,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ),
