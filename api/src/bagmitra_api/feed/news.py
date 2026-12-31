@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import html
+import ipaddress
 import re
 import uuid
 from dataclasses import dataclass, field
@@ -34,6 +35,7 @@ from typing import NoReturn
 from urllib.parse import urljoin, urlsplit
 from xml.parsers import expat  # nosec B407
 
+import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -266,8 +268,52 @@ def parse_feed(data: bytes, base_url: str) -> list[NewsEntry]:
     return [e for e in found if e is not None]
 
 
+_INTERNAL_SUFFIXES = (".local", ".internal", ".localhost", ".lan", ".home.arpa")
+
+
+def is_public_web_url(url: str) -> bool:
+    """False for a link a feed must never send the server to: no host, a single-label name
+    (docker service names such as `db` or `api`), `localhost` and private suffixes, or an IP
+    address outside the public internet (private, loopback, link-local such as the cloud
+    metadata address). Names are not resolved here: the check stops the plain cases."""
+    host = (urlsplit(url).hostname or "").rstrip(".").lower()
+    if not host:
+        return False
+    try:
+        return ipaddress.ip_address(host).is_global
+    except ValueError:
+        pass
+    return "." in host and host != "localhost" and not host.endswith(_INTERNAL_SUFFIXES)
+
+
 class NewsFeedAdapter(GrPortalAdapter):
     """The GR adapter's polite client (rate limit, user agent, robots) reading a feed."""
+
+    async def page(self, url: str, max_bytes: int) -> bytes:
+        """An article page's bytes, streamed and stopped past `max_bytes` (a huge or endless
+        answer is never held in memory whole). FetchFailedError on HTTP >= 400, a network
+        error or a page over the cap."""
+        await self._wait_turn()
+        too_big = FetchFailedError("fetch_failed", f"page larger than {max_bytes} bytes")
+        try:
+            async with self._http.stream(
+                "GET", url, headers={"User-Agent": self._user_agent}, timeout=self._timeout
+            ) as response:
+                if response.status_code >= 400:
+                    raise FetchFailedError(
+                        "fetch_failed", f"HTTP {response.status_code} for the page"
+                    )
+                declared = response.headers.get("content-length", "")
+                if declared.isdigit() and int(declared) > max_bytes:
+                    raise too_big
+                data = bytearray()
+                async for chunk in response.aiter_bytes():
+                    data += chunk
+                    if len(data) > max_bytes:
+                        raise too_big
+                return bytes(data)
+        except httpx.HTTPError as exc:
+            raise FetchFailedError("fetch_failed", f"{type(exc).__name__}: {exc}") from exc
 
     async def read_feed(self, url: str) -> list[NewsEntry]:
         response = await self._get(url)
