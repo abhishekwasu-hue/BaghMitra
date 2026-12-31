@@ -11,6 +11,7 @@ import 'package:bagmitra/features/scouting/data/scouting_photos.dart';
 import 'package:bagmitra/features/walkthrough/data/walkthrough_flag.dart';
 import 'package:bagmitra/sync/account_guard.dart';
 import 'package:bagmitra/sync/sync_engine.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -87,6 +88,20 @@ void main() {
     expect(await guard.ownerPhone(), second.phone);
     expect(await WalkthroughFlag(db).seen(), isTrue, reason: 'phone-level');
     expect(await guard.check(second.userId), AccountCheck.same);
+  });
+
+  test('a write the server rejected also blocks another account', () async {
+    // Rejected writes were never stored on the server: a switch would lose them for good.
+    await seedFirstAccount(db, sent: false);
+    await db
+        .update(db.outboxEntries)
+        .write(
+          const OutboxEntriesCompanion(state: Value(OutboxState.rejected)),
+        );
+    expect(await guard.check(second.userId), AccountCheck.blocked);
+    expect(await guard.unsentCount(), 1);
+    await expectLater(guard.switchTo(second), throwsStateError);
+    expect(await db.select(db.plots).get(), hasLength(1));
   });
 
   test('another account is blocked while writes are unsent', () async {

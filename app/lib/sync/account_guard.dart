@@ -81,12 +81,18 @@ class AccountGuard {
         : AccountCheck.switchable;
   }
 
-  /// Writes still waiting to reach the server.
+  /// Writes not stored on the server: still waiting, or turned down by it (the sync
+  /// screen lets the owner fix or drop those). A switch would lose them for good.
   Future<int> unsentCount() async {
     final count = _db.outboxEntries.id.count();
     final query = _db.selectOnly(_db.outboxEntries)
       ..addColumns([count])
-      ..where(_db.outboxEntries.state.equalsValue(OutboxState.pending));
+      ..where(
+        _db.outboxEntries.state.isInValues([
+          OutboxState.pending,
+          OutboxState.rejected,
+        ]),
+      );
     return (await query.getSingle()).read(count) ?? 0;
   }
 
