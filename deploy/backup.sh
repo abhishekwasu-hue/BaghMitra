@@ -42,11 +42,14 @@ out="$BACKUP_DIR/bagmitra-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
 tmp="$out.partial"
 trap 'rm -f "$tmp"' EXIT
 
-# Tables (with their indexes and RLS policies) of `public`, not the schema itself, so a restore
-# goes into the existing empty `public` (runbook section 7). No owners or grants: the
-# restoring role owns everything, and the client roles get nothing (migration 0025).
-PGURL="$url" docker run --rm -e PGURL ${network:+--network "$network"} "$PG_IMAGE" \
-  sh -c "exec pg_dump --table='public.*' --no-owner --no-privileges \"\$PGURL\"" \
+# The functions of `public` first (the RLS policies and triggers of migrations 0029, 0033 and 0035
+# call them, so a restore stops without them), then its tables with their indexes and RLS
+# policies, not the schema itself, so a restore goes into the existing empty `public` (runbook
+# section 7). Extension functions are left out. No owners or grants: the restoring role owns
+# everything, and the client roles get nothing (migration 0025).
+FUNCTIONS_SQL="SELECT pg_get_functiondef(p.oid) || ';' FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f' AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e') ORDER BY p.proname"
+PGURL="$url" FUNCTIONS_SQL="$FUNCTIONS_SQL" docker run --rm -e PGURL -e FUNCTIONS_SQL ${network:+--network "$network"} "$PG_IMAGE" \
+  sh -c "set -e; echo 'SET check_function_bodies = false;'; psql -X -A -t -q -v ON_ERROR_STOP=1 -c \"\$FUNCTIONS_SQL\" \"\$PGURL\"; exec pg_dump --table='public.*' --no-owner --no-privileges \"\$PGURL\"" \
   | gzip > "$tmp" || fail "pg_dump failed; no backup written"
 zcat "$tmp" | tail -n 5 | grep -q "PostgreSQL database dump complete" || fail "the dump is incomplete; no backup written"
 mv "$tmp" "$out"

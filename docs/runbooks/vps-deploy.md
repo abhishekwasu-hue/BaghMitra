@@ -244,7 +244,7 @@ MARKET_LINK_ENABLED=true
 
 ## ७. बॅकअप आणि restore
 **रोजचा बॅकअप (आपोआप):** `deploy.sh` पहिल्यांदा चालवल्यावर cron मध्ये एक ओळ टाकतो: रोज रात्री 03:10 IST ला
-`deploy/backup.sh` चालते. ते `.env` मधील `DATABASE_URL` च्या database मधील `public` च्या सर्व tables (RLS
+`deploy/backup.sh` चालते. ते `.env` मधील `DATABASE_URL` च्या database मधील `public` च्या सर्व functions आणि tables (RLS
 नियमांसह) `pg_dump` ने (`postgres:17-alpine` container मधून) काढून `/var/backups/bagmitra/bagmitra-<वेळ>.sql.gz`
 मध्ये ठेवते. १४ दिवसांपेक्षा जुन्या फाइल आपोआप पुसल्या जातात. `DATABASE_URL` कुठेही छापला जात नाही.
 - हाताने आत्ता बॅकअप: `cd /opt/bagmitra && bash deploy/backup.sh` → शेवटी "backup written".
