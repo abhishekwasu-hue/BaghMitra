@@ -7,7 +7,7 @@ grower the end date only: no amount, price, UPI ID or link (consumption-only, re
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
@@ -68,6 +68,12 @@ def india_date(moment: datetime) -> date:
     return moment.astimezone(INDIA).date()
 
 
+def last_day(valid_until: datetime) -> date:
+    """The last India date the package is live: `valid_until` is an exclusive end (live while
+    `valid_until > now`), so a package ending at 00:00 IST ends the day before."""
+    return india_date(valid_until - timedelta(microseconds=1))
+
+
 def gst_split(amount_paise: int, rate_bp: int) -> ReceiptGst:
     """The GST inside an amount that includes it: amount = taxable + taxable x rate."""
     taxable = round(amount_paise * 10_000 / (10_000 + rate_bp))
@@ -105,7 +111,7 @@ async def build_receipt(
         payment_ref=grant.payment_ref,
         paid_on=grant.paid_on,
         valid_from=india_date(grant.activated_at),
-        valid_until=india_date(grant.valid_until),
+        valid_until=last_day(grant.valid_until),
         revoked=grant.revoked_at is not None,
         gst=gst,
     )
@@ -121,7 +127,7 @@ async def notify_grant(
         return False
     farmer = await session.get(Farmer, grant.grower_id)
     lang = farmer.language if farmer and farmer.language in PUSH_BODY else "en"
-    until = india_date(grant.valid_until).strftime("%d-%m-%Y")
+    until = last_day(grant.valid_until).strftime("%d-%m-%Y")
     tokens = list(
         await session.scalars(
             select(PushDevice.token).where(PushDevice.owner_id == grant.grower_id)

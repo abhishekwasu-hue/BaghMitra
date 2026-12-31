@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Annotated, Protocol
+from zoneinfo import ZoneInfo
 
 import httpx
 import structlog
@@ -27,6 +28,7 @@ from bagmitra_api.weather.open_meteo import (
 )
 
 log = structlog.get_logger("bagmitra.weather")
+INDIA = ZoneInfo("Asia/Kolkata")
 
 Cell = tuple[float, float]
 
@@ -135,7 +137,9 @@ def _to_daily(row: WeatherDaily) -> DailyWeather:
 def alert_days(days: list[DailyWeather], settings: Settings, now: datetime) -> list[DailyWeather]:
     """The days the risk rules read: the past days and the first `weather_alert_forecast_days`
     forecast days. The forecast screen serves more days; the rules keep their window (Q134)."""
-    end = now.date() + timedelta(days=settings.weather_alert_forecast_days)
+    # Open-Meteo answers in the plot's own time zone (`timezone=auto`): the stored days are
+    # India dates, so the window counts from today's India date, not the UTC one.
+    end = now.astimezone(INDIA).date() + timedelta(days=settings.weather_alert_forecast_days)
     return [d for d in days if d.day <= end]
 
 
@@ -156,7 +160,7 @@ async def weather_for_cell(
     now: datetime,
 ) -> tuple[list[DailyWeather], bool]:
     """Days for the cell within the configured window and whether they are stale."""
-    start = now.date() - timedelta(days=settings.weather_past_days)
+    start = now.astimezone(INDIA).date() - timedelta(days=settings.weather_past_days)
     rows = [r for r in await _stored(session, cell) if r.day >= start]
     newest = max((as_utc(r.fetched_at) for r in rows), default=None)
     if newest is not None and now - newest < timedelta(hours=settings.weather_max_age_hours):
