@@ -47,7 +47,7 @@ Policy text: `api/src/bagmitra_api/public_pages/privacy.py`. Keep both in step.
 | Claim kit (photos, notes, GPS stamp) | phone only, not synced | `app/lib/features/insurance/data/claim_kit_repository.dart:11-12`; OPEN_QUESTIONS Q37 |
 | Lab report photo / file | phone only, path never synced | `app/lib/features/lab_tests/data/lab_report_files.dart:3-5`; `api/src/bagmitra_api/db/models/lab_test.py:1-4` |
 
-## 3A. Market linkage data model (migrations 0029–0035; off in production: `MARKET_LINK_ENABLED` / app `MARKET_LINK`)
+## 3A. Market linkage data model (migrations 0029–0035; **on in production** since owner Q117: `MARKET_LINK_ENABLED` / app `MARKET_LINK`)
 
 Server flag `MARKET_LINK_ENABLED` (`market_link_enabled`, default off: every market-link path answers 404); app build
 flag `MARKET_LINK` (dart-define, default off).

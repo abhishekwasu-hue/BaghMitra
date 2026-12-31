@@ -73,7 +73,7 @@ MARKET
 • Markets and buyers list
 
 [if on] FARM NEWS
-[if on] • Official GRs and notices for your district, checked by our team before they are shown
+[if on] • Official GRs and notices for your district, each linked to its official source and checked automatically against it
 [if on] • "Check a message": compare a forwarded message with the published official notices
 
 EASY TO USE
@@ -144,7 +144,7 @@ BaagMitra
 • बाजार व खरेदीदारांची यादी
 
 [if on] शेतीवार्ता
-[if on] • तुमच्या जिल्ह्यासाठीचे अधिकृत GR व सूचना, आमच्या टीमने तपासून मगच दाखवलेले
+[if on] • तुमच्या जिल्ह्यासाठीचे अधिकृत GR व सूचना, प्रत्येकीला अधिकृत स्रोताचा दुवा आणि त्या स्रोताशी आपोआप तपासलेली
 [if on] • "संदेश तपासा": आलेला forward संदेश प्रकाशित अधिकृत सूचनांशी जुळवून पाहा
 
 वापरायला सोपे
@@ -215,7 +215,7 @@ BaagMitra
 • बाज़ार और खरीदारों की सूची
 
 [if on] खेती वार्ता
-[if on] • आपके ज़िले के आधिकारिक GR और सूचनाएँ, हमारी टीम की जाँच के बाद ही दिखाई जाती हैं
+[if on] • आपके ज़िले के आधिकारिक GR और सूचनाएँ, हर एक के साथ आधिकारिक स्रोत का लिंक और उस स्रोत से अपने-आप जाँची हुई
 [if on] • "संदेश जाँचें": आया हुआ फ़ॉरवर्ड संदेश प्रकाशित आधिकारिक सूचनाओं से मिलाकर देखें
 
 इस्तेमाल में आसान

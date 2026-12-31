@@ -42,15 +42,17 @@ Tick a line only after checking it on the real setting (Play Console, server `.e
       account details, by the account owner; one way only). If conversion is not offered, create an
       organisation account and transfer the app (Play Console help "Transfer apps to a different
       developer account").
-- [ ] **Lawyer review** of the privacy policy and the Data safety answers together, before production
-      (OPEN_QUESTIONS Q52; DPDP Act 2023).
+- [ ] **Owner check** of the privacy page against the Data safety answers before submitting (no lawyer
+      review, owner 2026-12-24, OPEN_QUESTIONS Q52).
 
 ## C. App content declarations (Play Console → Policy → App content)
 
 - [ ] **Data safety**: from `data-safety.md` §5 (check the server settings first).
 - [ ] **Content rating** (IARC questionnaire): category *Utility / Productivity*; no violence, sexual content,
-      gambling, drugs or bad language; users cannot talk to or share content with other users; no digital
-      purchases; shares location with no other user. Expected rating: 3+ / Everyone (the questionnaire decides).
+      gambling, drugs or bad language. The market link is on (Q117), so answer: **users can share content with
+      other users** (lot photos and details, trader profiles) and **the app shares the user's location with other
+      users** (an accepted trader sees the grower's plot pin). **Digital purchases: Yes** if the Play
+      subscription switch is on in admin, else No. The questionnaire decides the rating (audit 2026-12-31).
 - [ ] **Target audience**: 18 and over only (privacy page §8); the app is not designed for children.
 - [ ] **Ads**: "No, my app does not contain ads".
 - [ ] **App access**: give the review team a working sign-in (a staff test Google account, or a test phone
@@ -58,7 +60,8 @@ Tick a line only after checking it on the real setting (Play Console, server `.e
 - [ ] **Financial features**: the app keeps the grower's own accounts; it offers no loans, payments, trading or
       banking. Answer that it provides none of the listed financial features.
 - [ ] **Government information** *(if Sarkari Sandesh is on)*: every notice links its official source and the
-      app does not claim to be a government app; the listing says the notices are checked by our team.
+      app does not claim to be a government app; items are AI-written and published after automatic checks
+      against the official source, with nobody reviewing (owner Q127), and the listing says exactly that.
 - [ ] **News app** declaration: No (PIB headlines only appear inside Sarkari Sandesh, if on).
 
 ## D. Store listing

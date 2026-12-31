@@ -3,8 +3,8 @@
 Draft answers for Play Console → Policy → App content → Data safety. Derived only from
 `docs/legal/DATA_INVENTORY.md` (what the code does; section numbers below as "DI §n") and the privacy page
 `https://bagmitra.aialgodesk.org/privacy`. Nothing is submitted. When the code or the server settings change,
-update DATA_INVENTORY first, then this file, then the form. A lawyer reviews the form together with the
-privacy policy before launch (OPEN_QUESTIONS Q52).
+update DATA_INVENTORY first, then this file, then the form. No lawyer review (owner 2026-12-24, OPEN_QUESTIONS
+Q52): before submitting, check the form against this file, DATA_INVENTORY and the live privacy page.
 
 Play's terms used here: **collected** = sent off the phone (to our API / Supabase); **shared** = given to a
 third party, *except* a service provider that processes it for us, or a transfer the user starts himself
@@ -63,10 +63,15 @@ price or any payment (no price, amount, ₹, pay button, UPI ID, QR or link); th
 out of the app bundle, and a CI test checks both (`app/test/l10n/package_consumption_only_test.dart`). The payment
 record (`package_grants`) is entered by an admin in the admin web, not collected by the app (DI §3A).
 
-## 2A. Market link: what other users see (only when it is in the release)
+## 2A. Market link: what other users see
 
-The market link is off in production (`MARKET_LINK_ENABLED` off, app built without `MARKET_LINK`). Before it is
-turned on, decide with the lawyer how these user-to-user displays are answered in the "Data shared" section (Q52):
+The market link is **on** in production (owner Q117: `MARKET_LINK_ENABLED=true` on the VPS, Release APK and Play
+bundle built with `MARKET_LINK=true`). Each display below happens only after the user's own action (publishing a
+lot, accepting an interest, submitting a registration after being told the phone is shown, rating), so it falls
+under Play's exemption for "a transfer based on a specific action that the user initiates, where the user
+reasonably expects the data to be shared": answer **Shared: No** for these, and keep the rows in mind for the
+"Collected" answers (name, phone, precise location, photos). The privacy page §2 "Market link" names each one
+(audit 2026-12-31):
 
 | Data | Shown to | DI ref |
 |---|---|---|
@@ -99,4 +104,4 @@ turned on, decide with the lawyer how these user-to-user displays are answered i
 1. In production: is photo backup on (`PHOTO_STORAGE_*`)? Is `SENTRY_DSN` set? Is Sarkari Sandesh on in the
    Release APK? Is `PHONE_LOGIN=true`? Each answer changes one row above.
 2. `PRIVACY_CONTACT_EMAIL` is set and the privacy page shows it.
-3. The form, this file, DATA_INVENTORY and the privacy page say the same thing (Q52 lawyer review).
+3. The form, this file, DATA_INVENTORY and the privacy page say the same thing (owner check, no lawyer: Q52).
